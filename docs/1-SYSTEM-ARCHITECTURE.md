@@ -13,9 +13,11 @@ Node 24 프로세스 하나가 Express 5, MCP SDK의 Streamable HTTP, SQLite와 
 | [server/store.ts](../server/store.ts) | SQLite 스키마·트랜잭션·스냅샷, 작업별 체크인 관찰 기준·쿨다운·요청 이력과 수명주기 조정 |
 | [server/docs.ts](../server/docs.ts) | Markdown 읽기, 실제 경로 경계 검사, diff·변경 감시 |
 | [web/src/App.tsx](../web/src/App.tsx) | hash 경로, 상태 갱신, 프로젝트·run 선택 |
-| [web/src/Office.tsx](../web/src/Office.tsx), [Lobby.tsx](../web/src/Lobby.tsx), [Panels.tsx](../web/src/Panels.tsx) | 사무실·빌딩·결재·기획서·업무 일지 |
+| [web/src/Lobby.tsx](../web/src/Lobby.tsx), [QuestMap.tsx](../web/src/QuestMap.tsx), [Party.tsx](../web/src/Party.tsx), [Panels.tsx](../web/src/Panels.tsx) | 퀘스트 보드·챕터 지도·파티·결재·기획서·업무 일지 |
+| [web/src/Office3D.tsx](../web/src/Office3D.tsx), [office3d.ts](../web/src/office3d.ts) | 선택형 3D 파티 보기(three.js·react-three-fiber, 버튼을 누를 때만 별도 chunk로 불러옴)와 보고 상태→NPC 동작·책상 배치 규칙 |
+| [web/src/office.ts](../web/src/office.ts) | 파티원 상태 계산(`buildOffice`, 직급·초상화 프레임·부서) |
 
-직접 둘러보기의 프런트엔드 확장을 구현했다. [visitor.ts](../web/src/visitor.ts)는 발 위치 기반 이동·벽·출입구·근접 대상 계산을, [floors.ts](../web/src/floors.ts)는 로비와 엘리베이터가 공유하는 층 정렬을 맡는다. App은 둘러보기 의도·실제 프로젝트 경로 전환을, Office는 위치·일시정지·직원 상세·엘리베이터·지도 카메라와 포커스를 관리한다. 실제 브라우저 검증과 독립 리뷰 결과는 [변경 기록 002](changes/002-keyboard-visitor.md)에 둔다.
+[floors.ts](../web/src/floors.ts)는 퀘스트 보드 카드의 프로젝트 경로 정렬을 맡는다. 이전의 걸어 다니는 사무실·엘리베이터·미니맵(`Office.tsx`, `visitor.ts`, `roomNavigation.ts`, `RoomMiniMap.tsx`)은 [변경 028](changes/028-quest-party-ui.md)에서 삭제했다.
 
 ## 데이터 흐름과 외부 경계
 
@@ -29,9 +31,9 @@ MCP와 API는 localhost Host와 허용된 HTTP origin을 검사한다. Compose �
 
 ## 사무실 탐색과 공용 배정 확장
 
-상태: 로컬 구현과 전체 자동 검사를 완료했다. 독립 리뷰·실제 브라우저 검증 결과는 [변경 021](changes/021-office-mcp-discovery.md)에서 연결한다. 기존 역할 레지스트리를 내용 변경 없이 `shared/roles.json`으로 이동했으며 `shared/office-roles.ts`에서 owner 해석과 task별 직원 배정을 공유한다. 웹의 `buildOffice`와 MCP placements가 같은 배정 함수를 사용한다. 현재 진행 task 선택은 기존 입력 순서의 마지막 진행중 task를 유지하며, 별도의 최근 완료 task는 유효한 finished 내림차순·동률 task ID 오름차순으로 선택한다. 진행 task가 없는 직원의 부서는 최근 완료 task의 lane을 우선 사용한다. 모델·effort fallback과 DB 스키마는 유지한다.
+상태: 로컬 구현과 전체 자동 검사를 완료했다. 독립 리뷰·실제 브라우저 검증 결과는 [변경 021](changes/021-office-mcp-discovery.md)에서 연결한다. 기존 역할 레지스트리를 내용 변경 없이 `shared/roles.json`으로 이동했으며 `shared/office-roles.ts`에서 owner 해석과 task별 직원 배정을 공유한다. 웹의 `buildOffice`와 MCP placements가 같은 배정 함수를 사용한다. 현재 진행 task 선택은 기존 입력 순서의 마지막 진행중 task를 유지하며, 별도의 최근 완료 task는 유효한 finished 내림차순·동률 task ID 오름차순으로 선택한다. 진행 task가 없는 직원의 부서는 최근 완료 task의 lane을 우선 사용한다. 모델·effort fallback과 DB 스키마는 유지한다. `roles.json`의 부서 좌표(x/y/w/h)는 배정 데이터로 남아 있지만 화면 렌더링에는 쓰지 않는다.
 
-MCP의 `get_office_rules({})`는 공용 레지스트리의 부서·owner 규칙과 plan lane 우선 규칙을, `get_active_runs({project_path})`는 정규화된 절대 프로젝트 경로에 속한 비종료 run 요약을 읽기 전용으로 제공한다. unknown 프로젝트는 빈 목록이며 숨긴 층도 접근 제어로 필터링하지 않는다. 정렬은 last_report_at 내림차순·동률 run_id 오름차순이다. 조회는 실행·문서 상태를 바꾸거나 다른 프로젝트의 전역 snapshot을 반환하지 않는다.
+MCP의 `get_office_rules({})`는 공용 레지스트리의 부서·owner 규칙과 plan lane 우선 규칙을, `get_active_runs({project_path})`는 정규화된 절대 프로젝트 경로에 속한 비종료 run 요약을 읽기 전용으로 제공한다. unknown 프로젝트는 빈 목록이며 숨긴 프로젝트도 접근 제어로 필터링하지 않는다. 정렬은 last_report_at 내림차순·동률 run_id 오름차순이다. 조회는 실행·문서 상태를 바꾸거나 다른 프로젝트의 전역 snapshot을 반환하지 않는다.
 
 `report.placements`는 병합 후 이번 patch에 포함된 task ID를, `get_run.placements`는 모든 task를 반환한다. 항목은 `{task_id,owner,department,matched_by}`이며 `include_state:false`도 이 배열을 유지한다. owner 없는 task는 null 부서·unassigned, 규칙에 없는 owner는 임시 자리·fallback으로 구분한다. 배정은 전체 task를 통한 직원의 유효 lane 기준이며 렌더링 확인이나 좌표 계약이 아니다. 상세 입력·응답 의미는 [보고 요구사항](requirements/progress-office.md#사무실-탐색과-배정-확인), 클라이언트 적용 권고는 [연동 요구사항](requirements/decisions-integration.md#신규재개-전-탐색-연동)을 따른다.
 

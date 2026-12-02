@@ -3,9 +3,10 @@ import type { ProjectView, RunView, StateSnapshot } from '../../shared/contract.
 import { getState, setProjectVisibility, subscribe } from './api.ts'
 import Lobby from './Lobby.tsx'
 import { AskDialog, DocNotice, DocumentPanel, Journal } from './Panels.tsx'
-import { Office } from './Office.tsx'
+import { chooseProjectRun } from './floors.ts'
+import { Party } from './Party.tsx'
+import { QuestMap } from './QuestMap.tsx'
 import { ReviewResults } from './ReviewResults.tsx'
-import { orderProjectFloors } from './floors.ts'
 
 type Route = { runId: string | null }
 
@@ -19,14 +20,6 @@ function readRoute(): Route {
   }
 }
 
-function chooseProjectRun(project: ProjectView) {
-  const active = project.runs.filter((run) => !run.ended_at)
-    .sort((a, b) => Date.parse(b.last_report_at) - Date.parse(a.last_report_at) || b.id.localeCompare(a.id))
-  if (active.length) return active[0]
-  return [...project.runs].filter((run) => run.ended_at)
-    .sort((a, b) => Date.parse(b.ended_at ?? '') - Date.parse(a.ended_at ?? '') || b.id.localeCompare(a.id))[0]
-}
-
 export default function App() {
   const [snapshot, setSnapshot] = useState<StateSnapshot>({ projects: [], asks: [] })
   const [route, setRoute] = useState<Route>(() => readRoute())
@@ -36,7 +29,6 @@ export default function App() {
   const [notice, setNotice] = useState<{ runId: string; path: string } | null>(null)
   const [selectedAskId, setSelectedAskId] = useState<string | null>(null)
   const [documentRevision, setDocumentRevision] = useState(0)
-  const [overviewOpen, setOverviewOpen] = useState(false)
   const snapshotRef = useRef(snapshot)
   const routeRef = useRef(route)
   snapshotRef.current = snapshot
@@ -91,17 +83,8 @@ export default function App() {
   const activeRuns = activeProject?.runs.filter((run) => !run.ended_at)
     .sort((a, b) => Date.parse(b.last_report_at) - Date.parse(a.last_report_at) || b.id.localeCompare(a.id)) ?? []
   const selectedAsk = snapshot.asks.find((ask) => ask.id === selectedAskId && ask.status === 'pending') ?? null
-  const floorAsks = activeProject?.runs.flatMap((run) => snapshot.asks.filter((ask) => ask.run_id === run.id)) ?? []
+  const runAsks = activeProject?.runs.flatMap((run) => snapshot.asks.filter((ask) => ask.run_id === run.id)) ?? []
   const endedRuns = activeProject?.runs.filter((run) => run.ended_at) ?? []
-  const visitorFloors = orderProjectFloors(snapshot.projects).map(({ project, floorNumber }) => ({
-    projectPath: project.path,
-    name: project.name,
-    floorNumber,
-    status: project.runs.length ? (project.runs.some((run) => !run.ended_at) ? '근무 중' : '업무 종료') : '보고 없음',
-    disabled: project.runs.length === 0,
-    current: project.path === activeProject?.path,
-  }))
-
   function openProject(path: string) {
     const project = snapshot.projects.find((item) => item.path === path)
     const run = project && chooseProjectRun(project)
@@ -122,7 +105,7 @@ export default function App() {
   if (!selectedRun || !activeProject) {
     return (
       <div className="app-shell">
-        <TopBar onHome={() => { window.location.hash = '#/' }} />
+        <TopBar onHome={() => { window.location.hash = '#/' }} offline={Boolean(loadError)} />
         {loadError && <div className="load-error" role="alert"><span>{loadError}</span><button type="button" onClick={() => { setLoading(true); void refresh() }}>다시 불러오기</button></div>}
         {loading && snapshot.projects.length === 0 ? <LoadingLobby /> : <Lobby projects={snapshot.projects} asks={snapshot.asks} now={now} onOpen={openProject} onSetVisibility={changeVisibility} onOpenAsk={setSelectedAskId} />}
         <AskDialog ask={selectedAsk} onClose={closeAsk} />
@@ -131,36 +114,36 @@ export default function App() {
   }
 
   return (
-    <div className="app-shell app-shell--floor">
-      <TopBar onHome={() => { window.location.hash = '#/' }} projectName={activeProject.name} />
+    <div className="app-shell">
+      <TopBar onHome={() => { window.location.hash = '#/' }} projectName={activeProject.name} offline={Boolean(loadError)} />
       {loadError && <div className="load-error" role="alert"><span>{loadError}</span><button type="button" onClick={() => { setLoading(true); void refresh() }}>다시 불러오기</button></div>}
-      <main className="floor-page">
-        <header className="floor-heading">
-          <div><button className="back-link" type="button" onClick={() => { window.location.hash = '#/' }}>← 빌딩 로비</button><h1>{activeProject.name}</h1><p>{activeProject.path}</p></div>
-          {!selectedRun.ended_at && activeRuns.length > 1 && <label className="run-picker">진행 중 실행 {activeRuns.length}개<select aria-label="진행 중 run" value={selectedRun.id} onChange={(event) => selectRun(event.target.value)}>{activeRuns.map((run) => <option value={run.id} key={run.id}>{run.title || run.state.title || '제목 미보고'} · {run.id}</option>)}</select></label>}
-        </header>
-        <section className="run-summary" aria-label="run 진행 요약">
-          <div><span className="status-light" data-status={selectedRun.ended_at ? 'off' : 'on'} /><strong>{selectedRun.state.stage || '계획'}</strong><small>{selectedRun.ended_at ? '업무 종료' : '팀 근무 중'}</small></div>
-          <div className="run-notes">
-            <p><strong>선택한 실행</strong><span>{selectedRun.title || selectedRun.state.title || '제목 미보고'} · {selectedRun.id}</span></p>
-            <p className="run-notes__summary">{selectedRun.state.summary || '아직 요약이 없습니다. 팀의 다음 보고를 기다리는 중입니다.'}</p>
-            <p><strong>사용자 할 일</strong><span>{selectedRun.state.todo?.trim() || '없음'}</span></p>
-            <p><strong>막힌 사항</strong><span>{selectedRun.state.blockers?.trim() || '없음'}</span></p>
+      <main className="quest-page">
+        <header className="quest-heading">
+          <div>
+            <button className="back-link" type="button" onClick={() => { window.location.hash = '#/' }}>← 퀘스트 보드</button>
+            <p className="eyebrow">{activeProject.name}</p>
+            <h1>{selectedRun.title || selectedRun.state.title || '제목 없는 퀘스트'}</h1>
+            <p className="quest-heading__path">{activeProject.path}</p>
           </div>
-          <span className="report-time">마지막 보고 {new Intl.DateTimeFormat('ko-KR', { hour: '2-digit', minute: '2-digit' }).format(new Date(selectedRun.last_report_at))}</span>
-        </section>
+          {!selectedRun.ended_at && activeRuns.length > 1 && <label className="run-picker">진행 중인 퀘스트 {activeRuns.length}개<select aria-label="진행 중 run" value={selectedRun.id} onChange={(event) => selectRun(event.target.value)}>{activeRuns.map((run) => <option value={run.id} key={run.id}>{run.title || run.state.title || '제목 미보고'} · {run.id}</option>)}</select></label>}
+        </header>
+        {runAsks.filter((ask) => ask.status === 'pending').map((ask) => <button className="event-banner" type="button" key={ask.id} onClick={() => setSelectedAskId(ask.id)}><span className="event-banner__icon" aria-hidden="true">!</span><span className="event-banner__text"><strong>결재가 필요해요</strong><small>{ask.question}</small></span><span className="event-banner__cta">선택하기</span></button>)}
         {notice?.runId === selectedRun.id && <DocNotice path={notice.path} onDismiss={() => setNotice(null)} />}
-        <div className="office-layout">
-          <section className="office-column" aria-label="사무실 현황">
-            <Office key={selectedRun.id} run={selectedRun} projectRuns={activeProject.runs} asks={floorAsks} now={now} onOpenAsk={setSelectedAskId} overviewOpen={overviewOpen} onOverviewOpenChange={setOverviewOpen} floors={visitorFloors} onVisitProject={(path) => {
-              const latestProject = snapshotRef.current.projects.find((project) => project.path === path)
-              const destination = latestProject && !latestProject.hidden && chooseProjectRun(latestProject)
-              if (destination) window.location.hash = `#/run/${encodeURIComponent(destination.id)}`
-              else setSelectedAskId(null)
-              return Boolean(destination)
-            }} interactionBlocked={selectedAsk !== null} />
-            {floorAsks.filter((ask) => ask.status === 'pending').map((ask) => <button className="ask-ticket" type="button" key={ask.id} onClick={() => setSelectedAskId(ask.id)}><span className="ask-ticket__bell" aria-hidden="true">!</span><span><strong>대표실 결재 대기</strong><small>{ask.question}</small></span><span>열기</span></button>)}
-          </section>
+        <QuestMap stage={selectedRun.state.stage} ended={Boolean(selectedRun.ended_at)} />
+        <section className="quest-log" aria-label="run 진행 요약">
+          <div className="quest-log__now">
+            <span className="status-pill" data-status={selectedRun.ended_at ? 'off' : 'on'}><i aria-hidden="true" />{selectedRun.ended_at ? '퀘스트 종료' : '파티 진행 중'}</span>
+            <p className="quest-log__summary">{selectedRun.state.summary || '아직 요약이 없어요. 파티의 다음 보고를 기다리는 중이에요.'}</p>
+          </div>
+          <dl className="quest-log__facts">
+            <div><dt>내가 할 일</dt><dd>{selectedRun.state.todo?.trim() || '없음'}</dd></div>
+            <div><dt>막힌 곳</dt><dd>{selectedRun.state.blockers?.trim() || '없음'}</dd></div>
+            <div><dt>마지막 보고</dt><dd>{new Intl.DateTimeFormat('ko-KR', { hour: '2-digit', minute: '2-digit' }).format(new Date(selectedRun.last_report_at))}</dd></div>
+          </dl>
+          <p className="quest-log__id">실행 ID · {selectedRun.id}</p>
+        </section>
+        <div className="quest-layout">
+          <Party key={selectedRun.id} run={selectedRun} projectRuns={activeProject.runs} now={now} askPending={runAsks.some((ask) => ask.run_id === selectedRun.id && ask.status === 'pending')} />
           <aside className="run-panels" aria-label="프로젝트 기록과 문서">
             <div className="panel-section"><ReviewResults reviews={selectedRun.state.reviews ?? []} /></div>
             <DocumentPanel run={selectedRun} revision={documentRevision} />
@@ -173,10 +156,10 @@ export default function App() {
   )
 }
 
-function TopBar({ onHome, projectName }: { onHome: () => void; projectName?: string }) {
-  return <header className="topbar"><button type="button" className="brand" onClick={onHome} aria-label="빌딩 로비로 이동"><span className="brand__glyph" aria-hidden="true"><i /><i /><i /><i /></span><span>오피스 리포터<small>TEAM CONTROL ROOM</small></span></button><div className="topbar__right"><span className="server-indicator"><i />로컬 관제실</span>{projectName && <span className="topbar__project">{projectName}</span>}</div></header>
+function TopBar({ onHome, projectName, offline = false }: { onHome: () => void; projectName?: string; offline?: boolean }) {
+  return <header className="topbar"><button type="button" className="brand" onClick={onHome} aria-label="퀘스트 보드로 이동"><span className="brand__glyph" aria-hidden="true"><i /><i /><i /><i /></span><span>오피스 리포터<small>AGENT PARTY QUESTS</small></span></button><div className="topbar__right"><span className="server-indicator" data-offline={offline || undefined}><i />{offline ? '서버 연결 끊김' : '로컬 서버 연결됨'}</span>{projectName && <span className="topbar__project">{projectName}</span>}</div></header>
 }
 
 function LoadingLobby() {
-  return <main className="lobby-loading" role="status"><span className="loading-lamp" /><p>사무실 층을 확인하고 있습니다…</p></main>
+  return <main className="lobby-loading" role="status"><span className="loading-lamp" /><p>퀘스트를 불러오고 있어요…</p></main>
 }

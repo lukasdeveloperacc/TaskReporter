@@ -6,11 +6,10 @@ import App from './App.tsx'
 import { answerAsk, getDoc, getState, setProjectVisibility, subscribe } from './api.ts'
 
 vi.mock('./api.ts', () => ({ getState: vi.fn(), getDoc: vi.fn(), subscribe: vi.fn(() => vi.fn()), answerAsk: vi.fn(), setProjectVisibility: vi.fn() }))
-let visitProject: ((path: string) => boolean | void) | undefined
-vi.mock('./Office.tsx', () => ({ Office: (props: { run: { id: string }; overviewOpen?: boolean; onOverviewOpenChange?: (open: boolean) => void; floors?: { name: string; projectPath: string }[]; onVisitProject?: (path: string) => boolean | void }) => {
-  visitProject = props.onVisitProject
-  return <div data-testid="office" data-visitor-enabled="true" data-overview-open={String(props.overviewOpen)}><span data-testid="office-run">{props.run.id}</span>{props.onOverviewOpenChange && <button type="button" onClick={() => props.onOverviewOpenChange?.(!props.overviewOpen)}>{props.overviewOpen ? '전체 보기 닫기' : '전체 보기'}</button>}{props.floors?.map((floor) => <button type="button" key={floor.projectPath} onClick={() => props.onVisitProject?.(floor.projectPath)}>이동 {floor.name}</button>)}</div>
-} }))
+vi.mock('./Party.tsx', () => ({
+  Party: (props: { run: { id: string } }) => <div data-testid="party"><span data-testid="party-run">{props.run.id}</span></div>,
+  Portrait: () => null,
+}))
 
 const ask: AskView = { id: 'ask-doc', run_id: 'newer', question: '문서를 다시 볼까요?', options: ['다시 계획', '계속'], recommended: '다시 계획', status: 'pending', answer: null }
 
@@ -59,25 +58,24 @@ describe('App route integration', () => {
     })
   })
 
-  it('opens the newest active run from the building floor', async () => {
+  it('opens the newest active run from the quest board', async () => {
     await renderApp(snapshot())
-    fireEvent.click(await screen.findByRole('button', { name: /alpha 층/ }))
-    await waitFor(() => expect(screen.getByTestId('office-run').textContent).toBe('newer'))
-    expect(screen.getByTestId('office').getAttribute('data-visitor-enabled')).toBe('true')
+    fireEvent.click(await screen.findByRole('button', { name: /^alpha,/ }))
+    await waitFor(() => expect(screen.getByTestId('party-run').textContent).toBe('newer'))
   })
 
   it('opens the most recently ended run when the project has no active run', async () => {
     const allEnded = { ...project, runs: [ended, { ...older, ended_at: '2026-10-19T06:20:00.000Z' }] }
     await renderApp(snapshot({ projects: [allEnded] }))
-    fireEvent.click(await screen.findByRole('button', { name: /alpha 층/ }))
-    await waitFor(() => expect(screen.getByTestId('office-run').textContent).toBe('ended'))
+    fireEvent.click(await screen.findByRole('button', { name: /^alpha,/ }))
+    await waitFor(() => expect(screen.getByTestId('party-run').textContent).toBe('ended'))
   })
 
-  it('lets the user choose among active runs and switches the office run', async () => {
+  it('lets the user choose among active runs and switches the party run', async () => {
     await renderApp(snapshot(), '#/run/newer')
     const picker = await screen.findByRole('combobox', { name: '진행 중 run' })
     fireEvent.change(picker, { target: { value: 'older' } })
-    await waitFor(() => expect(screen.getByTestId('office-run').textContent).toBe('older'))
+    await waitFor(() => expect(screen.getByTestId('party-run').textContent).toBe('older'))
   })
 
   it('distinguishes equal run titles and preserves selection after another run reports', async () => {
@@ -86,30 +84,14 @@ describe('App route integration', () => {
     const picker = await screen.findByRole('combobox', { name: '진행 중 run' })
     expect(screen.getByRole('option', { name: '같은 제목 · older' })).toBeTruthy()
     expect(screen.getByRole('option', { name: '같은 제목 · newer' })).toBeTruthy()
-    expect(screen.getByText('선택한 실행').parentElement?.textContent).toContain('같은 제목 · older')
+    expect(screen.getByText('실행 ID · older')).toBeTruthy()
     vi.mocked(getState).mockResolvedValue(snapshot({ projects: [{ ...sameTitleProject, runs: sameTitleProject.runs.map((item) => item.id === 'newer' ? { ...item, last_report_at: '2026-10-24T00:00:00Z' } : item) }] }))
     act(() => stateChanged?.())
     await waitFor(() => expect(getState).toHaveBeenCalledTimes(2))
-    expect(screen.getByTestId('office-run').textContent).toBe('older')
+    expect(screen.getByTestId('party-run').textContent).toBe('older')
     expect((picker as HTMLSelectElement).value).toBe('older')
   })
 
-  it.each([false, true])('preserves overview mode across floor and run remounts (expanded: %s)', async (expanded) => {
-    const betaRuns = [run('beta-newer', '2026-10-19T07:40:00.000Z'), run('beta-older', '2026-10-19T07:10:00.000Z')]
-    const betaProject = { ...project, path: '/workspace/beta', name: 'beta', runs: betaRuns.map((item) => ({ ...item, project_path: '/workspace/beta' })) }
-    await renderApp(snapshot({ projects: [project, betaProject] }), '#/run/newer')
-    const overviewButton = screen.getByRole('button', { name: '전체 보기' })
-    if (expanded) fireEvent.click(overviewButton)
-    expect(screen.getByTestId('office').getAttribute('data-overview-open')).toBe(String(expanded))
-
-    fireEvent.click(screen.getByRole('button', { name: '이동 beta' }))
-    await waitFor(() => expect(screen.getByTestId('office-run').textContent).toBe('beta-newer'))
-    expect(screen.getByTestId('office').getAttribute('data-overview-open')).toBe(String(expanded))
-
-    fireEvent.change(screen.getByRole('combobox', { name: '진행 중 run' }), { target: { value: 'beta-older' } })
-    await waitFor(() => expect(screen.getByTestId('office-run').textContent).toBe('beta-older'))
-    expect(screen.getByTestId('office').getAttribute('data-overview-open')).toBe(String(expanded))
-  })
 
   it('shows and dismisses document-change notices for the open run', async () => {
     await renderApp(snapshot(), '#/run/newer')
@@ -125,9 +107,9 @@ describe('App route integration', () => {
     expect(screen.getByText('접근성 확인')).toBeTruthy()
     expect(screen.getByText('리뷰 응답 대기')).toBeTruthy()
     fireEvent.change(screen.getByRole('combobox', { name: '진행 중 run' }), { target: { value: 'older' } })
-    await waitFor(() => expect(screen.getByTestId('office-run').textContent).toBe('older'))
-    expect(screen.getByText('사용자 할 일').parentElement?.textContent).toContain('없음')
-    expect(screen.getByText('막힌 사항').parentElement?.textContent).toContain('없음')
+    await waitFor(() => expect(screen.getByTestId('party-run').textContent).toBe('older'))
+    expect(screen.getByText('내가 할 일').parentElement?.textContent).toContain('없음')
+    expect(screen.getByText('막힌 곳').parentElement?.textContent).toContain('없음')
   })
 
   it('refetches a same-path document after its change event', async () => {
@@ -172,21 +154,20 @@ describe('App route integration', () => {
 
   it('opens a run directly from its hash link', async () => {
     await renderApp(snapshot(), '#/run/older')
-    expect((await screen.findByTestId('office-run')).textContent).toBe('older')
-    expect(screen.getByTestId('office').getAttribute('data-visitor-enabled')).toBe('true')
+    expect((await screen.findByTestId('party-run')).textContent).toBe('older')
   })
 
-  it('keeps direct floor entry enabled while its initial snapshot is loading', async () => {
+  it('keeps direct quest entry enabled while its initial snapshot is loading', async () => {
     let resolveState!: (state: StateSnapshot) => void
     vi.mocked(getState).mockReturnValue(new Promise((resolve) => { resolveState = resolve }))
     window.location.hash = '#/run/newer'
     render(<App />)
-    expect(screen.getByRole('status').textContent).toContain('사무실 층을 확인하고 있습니다')
+    expect(screen.getByRole('status').textContent).toContain('퀘스트를 불러오고 있어요')
     await act(async () => { resolveState(snapshot()); await Promise.resolve() })
-    await waitFor(() => expect(screen.getByTestId('office').getAttribute('data-visitor-enabled')).toBe('true'))
+    expect(await screen.findByTestId('party')).toBeTruthy()
   })
 
-  it('preserves floor intent after an initial load error and enables it after retry succeeds', async () => {
+  it('preserves quest intent after an initial load error and enables it after retry succeeds', async () => {
     vi.mocked(getState).mockRejectedValueOnce(new Error('temporary offline'))
     window.location.hash = '#/run/newer'
     render(<App />)
@@ -194,34 +175,30 @@ describe('App route integration', () => {
     expect(screen.getByRole('alert').textContent).toContain('temporary offline')
     vi.mocked(getState).mockResolvedValueOnce(snapshot())
     fireEvent.click(retry)
-    expect((await screen.findByTestId('office-run')).textContent).toBe('newer')
-    expect(screen.getByTestId('office').getAttribute('data-visitor-enabled')).toBe('true')
+    expect((await screen.findByTestId('party-run')).textContent).toBe('newer')
   })
 
-  it('keeps browsing enabled across snapshots and floor changes without a start/end toggle', async () => {
+  it('keeps browsing enabled across snapshots and project changes', async () => {
     await renderApp(snapshot(), '#/run/newer')
-    expect(screen.getByTestId('office').getAttribute('data-visitor-enabled')).toBe('true')
-    expect(screen.queryByRole('button', { name: '둘러보기 끝내기' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '직접 둘러보기' })).toBeNull()
 
     vi.mocked(getState).mockResolvedValue(snapshot({ projects: [{ ...project, runs: [older, { ...newer, last_report_at: '2026-10-19T07:45:00.000Z' }, ended] }] }))
     act(() => stateChanged?.())
-    await waitFor(() => expect(screen.getByTestId('office').getAttribute('data-visitor-enabled')).toBe('true'))
+    expect(await screen.findByTestId('party')).toBeTruthy()
 
     window.location.hash = '#/'
-    await waitFor(() => expect(screen.getByRole('button', { name: /alpha 층/ })).toBeTruthy())
-    fireEvent.click(screen.getByRole('button', { name: /alpha 층/ }))
-    await waitFor(() => expect(screen.getByTestId('office').getAttribute('data-visitor-enabled')).toBe('true'))
+    await waitFor(() => expect(screen.getByRole('button', { name: /^alpha,/ })).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: /^alpha,/ }))
+    expect(await screen.findByTestId('party')).toBeTruthy()
   })
 
-  it('returns to the lobby for a malformed run link', async () => {
+  it('returns to the quest board for a malformed run link', async () => {
     await renderApp(snapshot(), '#/run/%')
-    expect(await screen.findByRole('button', { name: /alpha 층/ })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: /^alpha,/ })).toBeTruthy()
   })
 
   it('offers a pending approval from the floor and tracks doc notices', async () => {
     await renderApp(snapshot({ asks: [ask] }), '#/run/newer')
-    fireEvent.click(await screen.findByRole('button', { name: /대표실 결재 대기/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /결재가 필요해요/ }))
     expect(await screen.findByRole('dialog', { name: '대표님의 결정이 필요합니다' })).toBeTruthy()
   })
 
@@ -238,37 +215,25 @@ describe('App route integration', () => {
     fireEvent.click(option)
     await waitFor(() => expect(answerAsk).toHaveBeenCalledWith(ask.id, '다시 계획'))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(screen.queryByRole('button', { name: /alpha 층/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^alpha,/ })).toBeNull()
   })
 
   it('hides and restores a project through the server visibility API', async () => {
     vi.mocked(setProjectVisibility).mockResolvedValue({ ok: true })
     await renderApp(snapshot())
-    fireEvent.click(await screen.findByRole('button', { name: '층 메뉴, 01F' }))
-    fireEvent.click(screen.getByRole('button', { name: '이 층 숨기기' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'alpha 메뉴' }))
+    fireEvent.click(screen.getByRole('button', { name: '이 프로젝트 숨기기' }))
     await waitFor(() => expect(setProjectVisibility).toHaveBeenCalledWith(project.path, true))
-    await waitFor(() => expect(screen.queryByRole('button', { name: /alpha 층 01F/ })).toBeNull())
-    fireEvent.click(screen.getByRole('button', { name: '숨긴 층 관리' }))
-    fireEvent.click(screen.getByRole('button', { name: 'alpha 층 다시 표시' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^alpha,/ })).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: '숨긴 프로젝트 1개' }))
+    fireEvent.click(screen.getByRole('button', { name: 'alpha 다시 표시' }))
     await waitFor(() => expect(setProjectVisibility).toHaveBeenCalledWith(project.path, false))
-    expect(await screen.findByRole('button', { name: /alpha 층 01F/ })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: /^alpha,/ })).toBeTruthy()
   })
 
-  it('allows a direct link to a hidden project but excludes hidden elevator destinations', async () => {
+  it('allows a direct link to a hidden project', async () => {
     await renderApp(snapshot({ projects: [{ ...project, hidden: true }] }), '#/run/newer')
-    expect((await screen.findByTestId('office-run')).textContent).toBe('newer')
-    expect(screen.queryByRole('button', { name: '이동 alpha' })).toBeNull()
+    expect((await screen.findByTestId('party-run')).textContent).toBe('newer')
   })
 
-  it('rejects a stale elevator callback after its destination becomes hidden', async () => {
-    const beta = { ...project, path: '/workspace/beta', name: 'beta', runs: [{ ...newer, id: 'beta-run', project_path: '/workspace/beta' }] }
-    await renderApp(snapshot({ projects: [project, beta] }), '#/run/newer')
-    await screen.findByRole('button', { name: '이동 beta' })
-    const staleVisit = visitProject!
-    vi.mocked(getState).mockResolvedValue(snapshot({ projects: [project, { ...beta, hidden: true }] }))
-    await act(async () => { stateChanged?.(); await Promise.resolve() })
-    await waitFor(() => expect(screen.queryByRole('button', { name: '이동 beta' })).toBeNull())
-    expect(staleVisit(beta.path)).toBe(false)
-    expect(window.location.hash).toBe('#/run/newer')
-  })
 })

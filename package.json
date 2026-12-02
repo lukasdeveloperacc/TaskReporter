@@ -13,10 +13,13 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.1",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
     "diff": "^9.0.0",
     "express": "^5.1.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
+    "three": "^0.187.0",
     "zod": "^4.1.0"
   },
   "devDependencies": {
@@ -25,7 +28,9 @@
     "@types/node": "^24.0.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.0.0",
+    "galmuri": "2.40.3",
     "jsdom": "^26.0.0",
     "typescript": "^5.9.3",
     "vite": "^8.0.0",

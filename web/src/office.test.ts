@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import type { RunView, Task } from '../../shared/contract.ts'
-import { buildOffice, characterFrame, departmentOf, diffScenes, layoutOffice, rankOf, seatPosition, type Department, type EmployeeView } from './office.ts'
+import { buildOffice, characterFrame, departmentOf, rankOf, type Department, type EmployeeView } from './office.ts'
 import { roles } from '../../shared/office-roles.ts'
 
 const now = Date.parse('2026-10-19T12:00:00.000Z')
@@ -129,99 +129,5 @@ describe('office roles and employees', () => {
     expect(employees.find(({ name }) => name === 'reviewer-lead')?.lastCompletedTask).toEqual({ id: 'SAME-A', title: '동률 A' })
     expect(employees.find(({ name }) => name === 'document-1')?.lastCompletedTask).toEqual({ id: 'EMPTY-TITLE', title: 'EMPTY-TITLE' })
     expect(employees.find(({ name }) => name === 'qa-1')?.lastCompletedTask).toBeUndefined()
-  })
-})
-
-describe('office room layout', () => {
-  const staff = (department: Department, count: number): EmployeeView[] => Array.from({ length: count }, (_, deskIndex) => ({
-    name: `${department}-${deskIndex}`, department, deskIndex, model: null, rank: null, effort: null, frame: [0, 5], state: 'idle', statusLabel: '업무 미보고',
-  }))
-
-  it('preserves the original layout when rooms do not need extra seats', () => {
-    expect(layoutOffice([])).toEqual(roles.departments)
-    expect(layoutOffice(staff('회의실', 4))).toEqual(roles.departments)
-  })
-
-  it.each(roles.departments.map(({ key }) => key))('keeps every seat and its approach space inside a crowded %s', (key) => {
-    const employees = staff(key, 25)
-    const baseline = roles.departments.map((department) => ({ ...department }))
-    const room = layoutOffice(employees).find((department) => department.key === key)!
-    const original = roles.departments.find((department) => department.key === key)!
-    expect(room.h).toBeGreaterThan(original.h)
-    expect(room.x).toBe(original.x)
-    expect(room.w).toBe(original.w)
-    for (const employee of employees) {
-      const seat = seatPosition(room, employee.deskIndex)
-      expect(seat.x).toBeGreaterThan(room.x)
-      expect(seat.x + 2).toBeLessThanOrEqual(room.x + room.w)
-      expect(seat.y + 1.5).toBeLessThanOrEqual(room.y + room.h)
-    }
-    expect(roles.departments).toEqual(baseline)
-  })
-
-  it('grows the meeting room at its fifth seat and moves later rows together with their original gaps', () => {
-    const layout = layoutOffice([...staff('회의실', 5), ...staff('백엔드팀', 9)])
-    expect(layout[2]).toMatchObject({ y: 1, h: 9 })
-    expect(layout.slice(3, 6).map(({ y }) => y)).toEqual([11, 11, 11])
-    expect(layout.slice(6, 9).map(({ y }) => y)).toEqual([27, 27, 27])
-    expect(layout[9].y).toBe(36)
-    expect(layoutOffice([])).toEqual(roles.departments)
-  })
-})
-
-describe('office scene changes', () => {
-  it('ignores aggregate transitions and owners when animating actors and returning reviews', () => {
-    const actor = task({ id: 'ACTOR', owner: 'backend-real', status: '진행중' })
-    const aggregate = task({ id: 'GATE', kind: 'aggregate', owner: 'backend-real', status: '대기중' })
-    const before = makeRun({ state: { tasks: [actor, aggregate] } })
-    const started = makeRun({ state: { tasks: [actor, { ...aggregate, status: '진행중' }] } })
-    const completed = makeRun({ state: { tasks: [actor, { ...aggregate, status: '완료' }] } })
-    expect(diffScenes(before, started)).toEqual([])
-    expect(diffScenes(started, completed)).toEqual([])
-    const review = { round: 1, reviewer: 'reviewer', verdict: 'CHANGES_REQUIRED' }
-    const rejected = makeRun({ state: { tasks: [actor, { ...aggregate, owner: 'aggregate-owner' }], reviews: [review] } })
-    expect(diffScenes(before, rejected)).toContainEqual({ type: 'return', from: 'reviewer', to: ['backend-real'] })
-  })
-
-  it('walks when work starts and delivers only completed build/fix tasks', () => {
-    const prev = makeRun({ state: { tasks: [task({ id: 'B', status: '대기중' }), task({ id: 'P', lane: 'plan', status: '진행중' }), task({ id: 'R', lane: 'review', status: '진행중' })] } })
-    const next = makeRun({ state: { tasks: [task({ id: 'B', status: '진행중' }), task({ id: 'P', lane: 'plan', status: '완료' }), task({ id: 'R', lane: 'review', status: '완료' })] } })
-    expect(diffScenes(prev, next)).toEqual([{ type: 'walk', who: 'frontend-1', to: 'desk' }])
-    const buildBefore = makeRun({ state: { tasks: [task({ id: 'B', status: '진행중' })] } })
-    const buildAfter = makeRun({ state: { tasks: [task({ id: 'B', status: '완료' })] } })
-    expect(diffScenes(buildBefore, buildAfter)).toContainEqual({ type: 'deliver', who: 'frontend-1', to: '감사팀' })
-    const fixBefore = makeRun({ state: { tasks: [task({ id: 'F', lane: 'fix', status: '진행중' })] } })
-    expect(diffScenes(fixBefore, makeRun({ state: { tasks: [task({ id: 'F', lane: 'fix', status: '완료' })] } }))).toContainEqual({ type: 'deliver', who: 'frontend-1', to: '감사팀' })
-  })
-
-  it('stamps patch-4 reviews and returns the R1-I rejection to its linked fix owner', () => {
-    const scenes = diffScenes(patch3(), patch4())
-    expect(scenes.filter(({ type }) => type === 'stamp')).toEqual([
-      { type: 'stamp', reviewer: 'Karpathy Agent', round: 1, verdict: 'PASS' },
-      { type: 'stamp', reviewer: 'Ponytail Agent', round: 1, verdict: 'PASS' },
-      { type: 'stamp', reviewer: 'Impeccable Agent', round: 1, verdict: 'CHANGES_REQUIRED' },
-      { type: 'stamp', reviewer: 'E2E Agent', round: 1, verdict: 'PASS' },
-    ])
-    expect(scenes).toContainEqual({ type: 'return', from: 'Impeccable Agent', to: ['frontend-1'] })
-  })
-
-  it('links an R2 rejection to its R2 fix task even when an R1 reviewer task appears first', () => {
-    const prev = makeRun({ state: { tasks: [
-      task({ id: 'BUILD-1', status: '완료' }),
-      task({ id: 'R1-I', owner: 'Impeccable Agent', lane: 'review', status: '완료' }),
-      task({ id: 'R2-I', owner: 'Impeccable Agent', lane: 'review', status: '완료' }),
-      task({ id: 'BACKEND-1', owner: 'backend-1', status: '완료' }),
-    ], reviews: [{ round: 1, reviewer: 'Impeccable Agent', verdict: 'PASS' }] } })
-    const next = makeRun({ state: { tasks: [
-      task({ id: 'BUILD-1', status: '완료' }),
-      task({ id: 'R1-I', owner: 'Impeccable Agent', lane: 'review', status: '완료' }),
-      task({ id: 'R2-I', owner: 'Impeccable Agent', lane: 'review', status: '완료' }),
-      task({ id: 'BACKEND-1', owner: 'backend-1', status: '완료' }),
-      task({ id: 'FIX-2', owner: 'frontend-2', lane: 'fix', status: '대기중', after: ['R2-I'] }),
-    ], reviews: [
-      { round: 1, reviewer: 'Impeccable Agent', verdict: 'PASS' },
-      { round: 2, reviewer: 'Impeccable Agent', verdict: 'CHANGES_REQUIRED' },
-    ] } })
-    expect(diffScenes(prev, next)).toContainEqual({ type: 'return', from: 'Impeccable Agent', to: ['frontend-2'] })
   })
 })
