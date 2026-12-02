@@ -55,3 +55,20 @@ export function layoutZones(members: Pick<EmployeeView, 'name' | 'department'>[]
     }
   })
 }
+
+export type Strike = 'punch' | 'kick'
+
+/** What a member says when the player hits them: only reported facts, never invented progress. */
+export function npcReply(member: EmployeeView, { strike, verdict, askPending, todos = [] }: { strike: Strike; verdict?: Review['verdict']; askPending: boolean; todos?: { done?: boolean }[] }): string {
+  const ouch = strike === 'kick' ? '으악!' : '아야!'
+  const review = verdict === 'PASS' ? ' 리뷰는 승인받았어요.' : verdict === 'CHANGES_REQUIRED' ? ' 리뷰에서 반려됐어요.' : ''
+  const last = member.lastCompletedTask ? ` 마지막으로 「${member.lastCompletedTask.title}」를 끝냈어요.` : ''
+  if (askPending && member.name === 'leader') return `${ouch} 대표님 결재를 기다리고 있어요.${review}`
+  if (member.state === 'typing' && member.task) {
+    const progress = todos.length ? ` (TODO ${todos.filter(({ done }) => done).length}/${todos.length})` : ''
+    return `${ouch} 「${member.task.title || member.task.id}」 하는 중이에요${progress}.${review}`
+  }
+  if (member.state === 'away') return `${ouch} 한동안 보고가 없어서 지금 상태는 저도 몰라요.${review}`
+  if (member.state === 'gone') return `${ouch} 이번 퀘스트는 끝났어요.${last}${review}`
+  return `${ouch} 지금은 ${member.statusLabel} 상태예요.${last}${review}`
+}

@@ -111,6 +111,7 @@ export function Party({ run, projectRuns = [run], now, askPending = false }: { r
     {watching && <Suspense fallback={<div className="watch-loading" role="status">3D 사무실을 여는 중…</div>}>
       <Office3D title={run.title || run.state.title || '퀘스트'} members={employees} askPending={askPending} blocked={open !== null}
         verdicts={new Map([...latestReview].map(([name, review]) => [name, review.verdict]))}
+        todos={new Map(employees.map((member) => [member.name, run.state.tasks?.find((task) => task.id === member.task?.id)?.todos ?? []]))}
         onSelect={(name, trigger) => { triggerRef.current = trigger; setOpen({ owner: name, tab: 'current' }) }}
         onClose={() => { setWatching(false); requestAnimationFrame(() => watchButtonRef.current?.focus()) }} />
     </Suspense>}
