@@ -1,5 +1,6 @@
 import type { Review } from '../../shared/contract.ts'
 import { roles } from '../../shared/office-roles.ts'
+import { STATION_DEPTH, STATION_WIDTH } from './robotPose.ts'
 import type { EmployeeView } from './office.ts'
 
 /** Clip names inside web/public/models/robot.glb (three.js RobotExpressive, CC0). */
@@ -22,8 +23,6 @@ export function npcBehavior(member: EmployeeView, { verdict, askPending, reduced
 export type DeskSpot = { name: string; x: number; z: number }
 export type Zone = { key: string; name: string; color: string; x: number; z: number; width: number; depth: number; desks: DeskSpot[] }
 
-const DESK_GAP_X = 2.4
-const DESK_GAP_Z = 2.6
 const MAX_DESKS_PER_ROW = 4
 // Near-square desk grid: 1-2 → one row, 3-4 → 2×2, 5-9 → 3 wide, more → 4 wide.
 const perRow = (count: number) => Math.min(MAX_DESKS_PER_ROW, Math.ceil(Math.sqrt(count)))
@@ -37,7 +36,7 @@ export function layoutZones(members: Pick<EmployeeView, 'name' | 'department'>[]
     const names = members.filter((member) => member.department === department.key).map(({ name }) => name)
     const cols = perRow(names.length)
     const rows = Math.ceil(names.length / cols)
-    return { department, names, cols, rows, width: cols * DESK_GAP_X + ZONE_PADDING, depth: rows * DESK_GAP_Z + ZONE_PADDING }
+    return { department, names, cols, rows, width: cols * STATION_WIDTH + ZONE_PADDING, depth: rows * STATION_DEPTH + ZONE_PADDING }
   })
   const cell = { width: Math.max(...sized.map(({ width }) => width), 0) + 1, depth: Math.max(...sized.map(({ depth }) => depth), 0) + 1 }
   const columns = Math.min(ZONES_PER_ROW, sized.length)
@@ -49,8 +48,8 @@ export function layoutZones(members: Pick<EmployeeView, 'name' | 'department'>[]
       key: department.key, name: department.name, color: department.color, x, z, width, depth,
       desks: names.map((name, i) => ({
         name,
-        x: x + ((i % cols) - (cols - 1) / 2) * DESK_GAP_X,
-        z: z + (Math.floor(i / cols) - (rows - 1) / 2) * DESK_GAP_Z,
+        x: x + ((i % cols) - (cols - 1) / 2) * STATION_WIDTH,
+        z: z + (Math.floor(i / cols) - (rows - 1) / 2) * STATION_DEPTH,
       })),
     }
   })

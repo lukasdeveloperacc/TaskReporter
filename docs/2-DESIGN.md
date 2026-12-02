@@ -35,7 +35,7 @@
 
 ## 구현 계약
 
-기본 화면은 React DOM + CSS로 구현한다. 예외는 퀘스트 화면의 선택형 `파티 구경하기 · 3D` 보기 하나다. three.js·react-three-fiber로 그리고 버튼을 누를 때만 불러온다. 그 안의 글자는 모두 DOM이며 캔버스만으로 정보를 전달하지 않는다([변경 029](changes/029-quest-watch-3d.md)). 이 보기 안에서만 대표 아바타가 WASD로 걷고 파티원에게 펀치·발차기를 하면 보고 내용으로 대답한다. 기본 화면에는 걷는 아바타를 두지 않는다([변경 030](changes/030-watch-player.md)). 3D 장면은 기본 화면보다 한 단계 밝은 남색(`#1a2240` 배경, `#2d375c` 바닥)을 써서 로봇과 책상이 묻히지 않게 한다. 역할·부서·직급 매핑은 `shared/roles.json`이 담당하고, 부서 좌표(x/y/w/h)는 서버 배정 데이터로만 남아 화면 렌더링에는 쓰지 않는다. 원격 폰트·이미지 생성은 사용하지 않는다. Galmuri11 regular·bold woff2만 npm `galmuri` 패키지에서 로컬로 번들하며 OFL 1.1 라이선스는 `web/public/fonts/LICENSE-galmuri.txt`에 둔다. 초상화는 Kenney Roguelike Characters를 쓰며 CC0 원본 라이선스를 배포 에셋과 함께 보존한다. 3D NPC는 three.js 예제의 RobotExpressive(Quaternius, CC0)를 `web/public/models/robot.glb`로 번들하고 출처는 같은 폴더의 `CREDITS.md`에 둔다.
+기본 화면은 React DOM + CSS로 구현한다. 예외는 퀘스트 화면의 선택형 `파티 구경하기 · 3D` 보기 하나다. three.js·react-three-fiber로 그리고 버튼을 누를 때만 불러온다. 그 안의 글자는 모두 DOM이며 캔버스만으로 정보를 전달하지 않는다([변경 029](changes/029-quest-watch-3d.md)). 이 보기 안에서만 대표 아바타가 방향키로 걷고, 파티원에게 펀치·날아차기를 하면 대표의 보고 지시와 파티원의 대답을 말풍선으로 보여준다. 기본 화면에는 걷는 아바타를 두지 않는다([변경 030](changes/030-watch-player.md)). 3D 장면은 기본 화면보다 한 단계 밝은 남색(`#1a2240` 배경, `#2d375c` 바닥)을 써서 로봇과 책상이 묻히지 않게 한다. 역할·부서·직급 매핑은 `shared/roles.json`이 담당하고, 부서 좌표(x/y/w/h)는 서버 배정 데이터로만 남아 화면 렌더링에는 쓰지 않는다. 원격 폰트·이미지 생성은 사용하지 않는다. Galmuri11 regular·bold woff2만 npm `galmuri` 패키지에서 로컬로 번들하며 OFL 1.1 라이선스는 `web/public/fonts/LICENSE-galmuri.txt`에 둔다. 초상화는 Kenney Roguelike Characters를 쓰며 CC0 원본 라이선스를 배포 에셋과 함께 보존한다. 3D NPC는 three.js 예제의 RobotExpressive(Quaternius, CC0)를 `web/public/models/robot.glb`로 번들하고 출처는 같은 폴더의 `CREDITS.md`에 둔다.
 
 이 문서는 확정 브리프이며 픽셀 단위 시안이 아니다. 실제 토큰은 `web/src/app.css`의 `:root`와 `web/src/party.css`에서 확인한다.
 
