@@ -1,27 +1,16 @@
 import { createPortal } from 'react-dom'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import type { Review, RunView } from '../../shared/contract.ts'
-import { roles } from '../../shared/office-roles.ts'
 import { EmployeeReport, type ReportTab } from './EmployeeReport.tsx'
-import { buildOffice, type EmployeeView } from './office.ts'
+import { buildOffice, unitName, type EmployeeView } from './office.ts'
 import './party.css'
 
 // three.js only loads when someone opens the 3D view.
 const Office3D = lazy(() => import('./Office3D.tsx'))
 
-const CLASS_NAMES: Record<string, string> = {
-  대표실: '대표', 부장석: '리더', 회의실: '전략가', 백엔드팀: '백엔드 빌더', 프론트엔드팀: '프론트 빌더',
-  디자인팀: '디자이너', 문서팀: '기록가', 감사팀: '리뷰어', QA팀: '테스터', '임시 자리': '모험가',
-}
 const STATE_ORDER: Record<EmployeeView['state'], number> = { typing: 0, away: 1, idle: 2, gone: 3 }
-const colorOf = new Map(roles.departments.map(({ key, color }) => [key, color]))
 
-export const displayName = (name: string) => name === 'leader' ? '부장 · leader' : name
-
-export function Portrait({ frame, className = '' }: { frame: [number, number]; className?: string }) {
-  const [col, row] = frame
-  return <span aria-hidden="true" className={`portrait ${className}`} style={{ backgroundPosition: `${-col * 51}px ${-row * 51}px` }} />
-}
+export const displayName = (name: string) => name === 'leader' ? '지휘관 · leader' : name
 
 function verdictOf(review: Review) {
   if (review.verdict === 'PASS') return { kind: 'approve', label: '승인' }
@@ -50,7 +39,7 @@ export function Party({ run, projectRuns = [run], now, askPending = false }: { r
   const titleRef = useRef<HTMLHeadingElement>(null)
   const close = () => {
     setOpen(null)
-    // The card can vanish in a refresh while its dialog is open; fall back to the party heading.
+    // The card can vanish in a refresh while its dialog is open; fall back to the roster heading.
     requestAnimationFrame(() => (triggerRef.current?.isConnected ? triggerRef.current : titleRef.current)?.focus())
   }
   useEffect(() => {
@@ -77,10 +66,10 @@ export function Party({ run, projectRuns = [run], now, askPending = false }: { r
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
   }
 
-  return <section className="party" aria-label="파티">
+  return <section className="party" aria-label="대원 명단">
     <div className="party__head">
-      <h2 className="party__title" ref={titleRef} tabIndex={-1}>파티 <small>{members.length}명</small></h2>
-      <button ref={watchButtonRef} type="button" className="watch-button" aria-haspopup="dialog" onClick={() => setWatching(true)}>파티 구경하기 · 3D</button>
+      <h2 className="party__title" ref={titleRef} tabIndex={-1}>대원 명단 <small>{members.length}명</small></h2>
+      <button ref={watchButtonRef} type="button" className="watch-button" aria-haspopup="dialog" onClick={() => setWatching(true)}>지휘통제실 · 3D</button>
     </div>
     <ul className="party__list">
         {members.map((member) => {
@@ -90,12 +79,10 @@ export function Party({ run, projectRuns = [run], now, askPending = false }: { r
           const verdict = review && verdictOf(review)
           return <li key={member.name}>
             <button type="button" className={`party-card party-card--${member.state}`} data-employee={member.name} data-state={member.state} aria-haspopup="dialog" aria-label={`${displayName(member.name)} 자세히 보기`}
-              style={{ '--class-color': colorOf.get(member.department) ?? '#6a7370' } as CSSProperties}
               onClick={(event) => { triggerRef.current = event.currentTarget; setOpen({ owner: member.name, tab: 'current' }) }}>
-              <span className="party-card__portrait"><Portrait frame={member.frame} /></span>
               <span className="party-card__head">
                 <span className="party-card__name">{displayName(member.name)}</span>
-                <span className="party-card__class">{CLASS_NAMES[member.department] ?? member.department}{member.rank ? ` · ${member.rank}` : ''}</span>
+                <span className="party-card__class">{unitName(member.department)}</span>
               </span>
               <span className="party-card__status">{member.statusLabel}</span>
               <span className="party-card__quest" title={member.task?.title ?? member.lastCompletedTask?.title}>
@@ -108,8 +95,8 @@ export function Party({ run, projectRuns = [run], now, askPending = false }: { r
           </li>
         })}
       </ul>
-    {watching && <Suspense fallback={<div className="watch-loading" role="status">3D 사무실을 여는 중…</div>}>
-      <Office3D title={run.title || run.state.title || '퀘스트'} members={employees} askPending={askPending} blocked={open !== null}
+    {watching && <Suspense fallback={<div className="watch-loading" role="status">3D 지휘통제실을 여는 중…</div>}>
+      <Office3D title={run.title || run.state.title || '임무'} members={employees} askPending={askPending} blocked={open !== null}
         verdicts={new Map([...latestReview].map(([name, review]) => [name, review.verdict]))}
         todos={new Map(employees.map((member) => [member.name, run.state.tasks?.find((task) => task.id === member.task?.id)?.todos ?? []]))}
         onSelect={(name, trigger) => { triggerRef.current = trigger; setOpen({ owner: name, tab: 'current' }) }}
@@ -119,16 +106,15 @@ export function Party({ run, projectRuns = [run], now, askPending = false }: { r
     {open && createPortal(<div className="party-dialog-scrim" onMouseDown={(event) => { if (event.target === event.currentTarget) close() }}>
       <aside className="party-dialog" role="dialog" aria-modal="true" aria-label={`${displayName(open.owner)} 업무`} onKeyDown={onDialogKeyDown}>
         <header className="party-dialog__header">
-          {inspected && <Portrait frame={inspected.frame} className="party-dialog__portrait" />}
           <div>
-            <h2>{inspected ? displayName(inspected.name) : '파티원을 찾을 수 없어요'}</h2>
-            {inspected && <p>{CLASS_NAMES[inspected.department] ?? inspected.department} · {inspected.statusLabel}</p>}
+            <h2>{inspected ? displayName(inspected.name) : '대원 정보를 찾을 수 없습니다'}</h2>
+            {inspected && <p>{unitName(inspected.department)} · {inspected.statusLabel}</p>}
           </div>
           <button ref={closeRef} type="button" className="party-dialog__close" onClick={close}>닫기</button>
         </header>
         {inspected
           ? <EmployeeReport owner={open.owner} runs={projectRuns} currentRunId={run.id} tab={open.tab} onTabChange={(tab) => setOpen((value) => value && { ...value, tab })} now={now} />
-          : <p>최신 보고에서 이 파티원이 사라졌어요.</p>}
+          : <p>최신 보고의 대원 명단을 확인하십시오.</p>}
       </aside>
     </div>, document.body)}
   </section>

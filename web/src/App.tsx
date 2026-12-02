@@ -120,24 +120,24 @@ export default function App() {
       <main className="quest-page">
         <header className="quest-heading">
           <div>
-            <button className="back-link" type="button" onClick={() => { window.location.hash = '#/' }}>← 퀘스트 보드</button>
-            <p className="eyebrow">{activeProject.name}</p>
-            <h1>{selectedRun.title || selectedRun.state.title || '제목 없는 퀘스트'}</h1>
+            <button className="back-link" type="button" onClick={() => { window.location.hash = '#/' }}>← 임무 현황판</button>
+            <p className="eyebrow">임무 보고서 · {activeProject.name}</p>
+            <h1>{selectedRun.title || selectedRun.state.title || '제목 없는 임무'}</h1>
             <p className="quest-heading__path">{activeProject.path}</p>
           </div>
-          {!selectedRun.ended_at && activeRuns.length > 1 && <label className="run-picker">진행 중인 퀘스트 {activeRuns.length}개<select aria-label="진행 중 run" value={selectedRun.id} onChange={(event) => selectRun(event.target.value)}>{activeRuns.map((run) => <option value={run.id} key={run.id}>{run.title || run.state.title || '제목 미보고'} · {run.id}</option>)}</select></label>}
+          {!selectedRun.ended_at && activeRuns.length > 1 && <label className="run-picker">진행 중인 임무 {activeRuns.length}개<select aria-label="진행 중인 임무 선택" value={selectedRun.id} onChange={(event) => selectRun(event.target.value)}>{activeRuns.map((run) => <option value={run.id} key={run.id}>{run.title || run.state.title || '제목 미보고'} · {run.id}</option>)}</select></label>}
         </header>
-        {runAsks.filter((ask) => ask.status === 'pending').map((ask) => <button className="event-banner" type="button" key={ask.id} onClick={() => setSelectedAskId(ask.id)}><span className="event-banner__icon" aria-hidden="true">!</span><span className="event-banner__text"><strong>결재가 필요해요</strong><small>{ask.question}</small></span><span className="event-banner__cta">선택하기</span></button>)}
+        {runAsks.filter((ask) => ask.status === 'pending').map((ask) => <button className="event-banner" type="button" key={ask.id} onClick={() => setSelectedAskId(ask.id)}><span className="event-banner__icon" aria-hidden="true">!</span><span className="event-banner__text"><strong>결재 요청</strong><small>{ask.question}</small></span><span className="event-banner__cta">결재 검토</span></button>)}
         {notice?.runId === selectedRun.id && <DocNotice path={notice.path} onDismiss={() => setNotice(null)} />}
         <QuestMap stage={selectedRun.state.stage} ended={Boolean(selectedRun.ended_at)} />
-        <section className="quest-log" aria-label="run 진행 요약">
+        <section className="quest-log" aria-label="임무 진행 요약">
           <div className="quest-log__now">
-            <span className="status-pill" data-status={selectedRun.ended_at ? 'off' : 'on'}><i aria-hidden="true" />{selectedRun.ended_at ? '퀘스트 종료' : '파티 진행 중'}</span>
-            <p className="quest-log__summary">{selectedRun.state.summary || '아직 요약이 없어요. 파티의 다음 보고를 기다리는 중이에요.'}</p>
+            <span className="status-pill" data-status={selectedRun.ended_at ? 'off' : 'on'}><i aria-hidden="true" />{selectedRun.ended_at ? '임무 종료' : '임무 수행 중'}</span>
+            <p className="quest-log__summary">{selectedRun.state.summary || '아직 제출된 임무 요약이 없습니다.'}</p>
           </div>
           <dl className="quest-log__facts">
-            <div><dt>내가 할 일</dt><dd>{selectedRun.state.todo?.trim() || '없음'}</dd></div>
-            <div><dt>막힌 곳</dt><dd>{selectedRun.state.blockers?.trim() || '없음'}</dd></div>
+            <div><dt>다음 할 일</dt><dd>{selectedRun.state.todo?.trim() || '없음'}</dd></div>
+            <div><dt>차단 요인</dt><dd>{selectedRun.state.blockers?.trim() || '없음'}</dd></div>
             <div><dt>마지막 보고</dt><dd>{new Intl.DateTimeFormat('ko-KR', { hour: '2-digit', minute: '2-digit' }).format(new Date(selectedRun.last_report_at))}</dd></div>
           </dl>
           <p className="quest-log__id">실행 ID · {selectedRun.id}</p>
@@ -157,9 +157,9 @@ export default function App() {
 }
 
 function TopBar({ onHome, projectName, offline = false }: { onHome: () => void; projectName?: string; offline?: boolean }) {
-  return <header className="topbar"><button type="button" className="brand" onClick={onHome} aria-label="퀘스트 보드로 이동"><span className="brand__glyph" aria-hidden="true"><i /><i /><i /><i /></span><span>오피스 리포터<small>AGENT PARTY QUESTS</small></span></button><div className="topbar__right"><span className="server-indicator" data-offline={offline || undefined}><i />{offline ? '서버 연결 끊김' : '로컬 서버 연결됨'}</span>{projectName && <span className="topbar__project">{projectName}</span>}</div></header>
+  return <header className="topbar"><button type="button" className="brand" onClick={onHome} aria-label="Agent Army 임무 현황판으로 이동"><span className="brand__glyph" aria-hidden="true"><i /><i /></span><span>Agent Army<small>OFFICE REPORT</small></span></button><div className="topbar__right"><span className="server-indicator" data-offline={offline || undefined}><i />{offline ? '서버 연결 끊김' : '로컬 서버 연결됨'}</span>{projectName && <span className="topbar__project">{projectName}</span>}</div></header>
 }
 
 function LoadingLobby() {
-  return <main className="lobby-loading" role="status"><span className="loading-lamp" /><p>퀘스트를 불러오고 있어요…</p></main>
+  return <main className="lobby-loading" role="status"><span className="loading-lamp" /><p>임무 현황을 불러오는 중…</p></main>
 }

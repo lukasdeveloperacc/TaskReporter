@@ -42,7 +42,7 @@ describe('App route integration', () => {
     await renderApp(snapshot({ projects: [{ ...project, runs: [older, reviewed] }] }), '#/run/newer')
     expect(await screen.findByText('CHANGES_REQUIRED')).toBeTruthy()
     expect(screen.getByText(/첫 줄: 수정할 문제/).textContent).toBe('첫 줄: 수정할 문제\n둘째 줄: 재현 방법과 검증 결과')
-    fireEvent.change(screen.getByRole('combobox', { name: '진행 중 run' }), { target: { value: 'older' } })
+    fireEvent.change(screen.getByRole('combobox', { name: '진행 중인 임무 선택' }), { target: { value: 'older' } })
     expect(await screen.findByText('아직 보고된 리뷰 결과가 없습니다.')).toBeTruthy()
     expect(screen.queryByText('CHANGES_REQUIRED')).toBeNull()
   })
@@ -73,7 +73,7 @@ describe('App route integration', () => {
 
   it('lets the user choose among active runs and switches the party run', async () => {
     await renderApp(snapshot(), '#/run/newer')
-    const picker = await screen.findByRole('combobox', { name: '진행 중 run' })
+    const picker = await screen.findByRole('combobox', { name: '진행 중인 임무 선택' })
     fireEvent.change(picker, { target: { value: 'older' } })
     await waitFor(() => expect(screen.getByTestId('party-run').textContent).toBe('older'))
   })
@@ -81,7 +81,7 @@ describe('App route integration', () => {
   it('distinguishes equal run titles and preserves selection after another run reports', async () => {
     const sameTitleProject = { ...project, runs: [older, newer].map((item) => ({ ...item, title: '같은 제목' })) }
     await renderApp(snapshot({ projects: [sameTitleProject] }), '#/run/older')
-    const picker = await screen.findByRole('combobox', { name: '진행 중 run' })
+    const picker = await screen.findByRole('combobox', { name: '진행 중인 임무 선택' })
     expect(screen.getByRole('option', { name: '같은 제목 · older' })).toBeTruthy()
     expect(screen.getByRole('option', { name: '같은 제목 · newer' })).toBeTruthy()
     expect(screen.getByText('실행 ID · older')).toBeTruthy()
@@ -106,10 +106,10 @@ describe('App route integration', () => {
     await renderApp(snapshot(), '#/run/newer')
     expect(screen.getByText('접근성 확인')).toBeTruthy()
     expect(screen.getByText('리뷰 응답 대기')).toBeTruthy()
-    fireEvent.change(screen.getByRole('combobox', { name: '진행 중 run' }), { target: { value: 'older' } })
+    fireEvent.change(screen.getByRole('combobox', { name: '진행 중인 임무 선택' }), { target: { value: 'older' } })
     await waitFor(() => expect(screen.getByTestId('party-run').textContent).toBe('older'))
-    expect(screen.getByText('내가 할 일').parentElement?.textContent).toContain('없음')
-    expect(screen.getByText('막힌 곳').parentElement?.textContent).toContain('없음')
+    expect(screen.getByText('다음 할 일').parentElement?.textContent).toContain('없음')
+    expect(screen.getByText('차단 요인').parentElement?.textContent).toContain('없음')
   })
 
   it('refetches a same-path document after its change event', async () => {
@@ -162,7 +162,7 @@ describe('App route integration', () => {
     vi.mocked(getState).mockReturnValue(new Promise((resolve) => { resolveState = resolve }))
     window.location.hash = '#/run/newer'
     render(<App />)
-    expect(screen.getByRole('status').textContent).toContain('퀘스트를 불러오고 있어요')
+    expect(screen.getByRole('status').textContent).toContain('임무 현황을 불러오는 중')
     await act(async () => { resolveState(snapshot()); await Promise.resolve() })
     expect(await screen.findByTestId('party')).toBeTruthy()
   })
@@ -191,22 +191,22 @@ describe('App route integration', () => {
     expect(await screen.findByTestId('party')).toBeTruthy()
   })
 
-  it('returns to the quest board for a malformed run link', async () => {
+  it('returns to the mission board for a malformed run link', async () => {
     await renderApp(snapshot(), '#/run/%')
     expect(await screen.findByRole('button', { name: /^alpha,/ })).toBeTruthy()
   })
 
   it('offers a pending approval from the floor and tracks doc notices', async () => {
     await renderApp(snapshot({ asks: [ask] }), '#/run/newer')
-    fireEvent.click(await screen.findByRole('button', { name: /결재가 필요해요/ }))
-    expect(await screen.findByRole('dialog', { name: '대표님의 결정이 필요합니다' })).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: /결재 요청/ }))
+    expect(await screen.findByRole('dialog', { name: '사령관 결재 요청' })).toBeTruthy()
   })
 
   it('opens and answers a hidden project approval from the lobby with keyboard focus', async () => {
     vi.mocked(answerAsk).mockResolvedValue({ ok: true })
     await renderApp(snapshot({ projects: [{ ...project, hidden: true }], asks: [ask] }))
     fireEvent.click(await screen.findByRole('button', { name: /문서를 다시 볼까요/ }))
-    expect(await screen.findByRole('dialog', { name: '대표님의 결정이 필요합니다' })).toBeTruthy()
+    expect(await screen.findByRole('dialog', { name: '사령관 결재 요청' })).toBeTruthy()
     const option = screen.getByRole('button', { name: /다시 계획/ })
     await waitFor(() => expect(document.activeElement).toBe(option))
     screen.getByRole('button', { name: '결재 창 닫기' }).focus()

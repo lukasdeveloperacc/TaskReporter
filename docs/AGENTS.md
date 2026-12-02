@@ -11,11 +11,11 @@ docs/
 ├── AGENTS.md                         # 이 디렉터리의 문서 관리 규칙
 ├── 0-PRODUCT.md                      # Office Team Reporter 제품 정의
 ├── 1-SYSTEM-ARCHITECTURE.md          # server·web·shared 구성, 실행·검증 명령, 환경변수
-├── 2-DESIGN.md                       # 퀘스트·파티 UI 원칙과 토큰
+├── 2-DESIGN.md                       # 임무 보고·대원 명단 UI 원칙과 토큰
 ├── 3-DATABASE.md                     # SQLite 저장 정책
-├── 4-USERFLOW.md                     # 퀘스트 보드→퀘스트 화면, 결재, 종료 흐름
+├── 4-USERFLOW.md                     # 임무 현황판→임무 보고서, 결재, 종료 흐름
 ├── requirements/
-│   ├── progress-office.md            # 진행 보고와 퀘스트 화면(보드·파티·검수·숨김)
+│   ├── progress-office.md            # 진행 보고와 임무 보고서(현황판·대원·검수·숨김)
 │   ├── decisions-integration.md      # 결재(ask)와 basic-team 연동·HTML 폴백
 │   └── documents.md                  # 기획서 열람과 변경 공지
 ├── changes/

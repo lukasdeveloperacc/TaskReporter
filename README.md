@@ -1,6 +1,6 @@
-# Office Team Reporter
+# Agent Army
 
-basic-team 진행을 RPG 퀘스트와 파티로 보여주는 로컬 관제실입니다. 터미널이 팀을 지휘하고 앱은 프로젝트별 퀘스트 카드, 파티원의 작업·검수, 결재 요청, 기획 변경과 업무 일지를 보여줍니다. 웹 UI와 Streamable HTTP MCP(`report`, `ask`, `get_run`, `get_retros`, `get_office_rules`, `get_active_runs`)가 Node 프로세스 하나에서 실행됩니다.
+Agent Army는 basic-team의 실제 진행 보고를 모아 보는 로컬 임무 현황판입니다. 프로젝트를 선택하면 현재 임무, 담당 대원, 진행 단계, 검수 결과와 결재 요청을 확인할 수 있습니다. 웹 UI와 Streamable HTTP MCP(`report`, `ask`, `get_run`, `get_retros`, `get_office_rules`, `get_active_runs`)가 Node 프로세스 하나에서 실행됩니다.
 
 ## 실행과 연결
 
@@ -9,9 +9,9 @@ basic-team 진행을 RPG 퀘스트와 파티로 보여주는 로컬 관제실입
 1. lukas-plugin을 설치한 Claude Code 또는 Codex에서 `office MCP 켜줘`라고 요청합니다. `mcp-setup` 스킬이 MCP(`http://127.0.0.1:4780/mcp`)를 등록하고 `ghcr.io/lukasdeveloperacc/taskreporter:latest`로 `lukas-office` 컨테이너를 `--restart unless-stopped`로 띄웁니다. 데이터는 `taskreporter_office-data` volume에 보존됩니다.
 2. 워크스페이스는 `WORKSPACE_ROOT`(lukas-plugin 기본 `$HOME`)를 호스트와 **같은 절대 경로**에 읽기 전용으로 연결합니다. 다른 경로를 쓰려면 MCP를 켜기 전에 `WORKSPACE_ROOT`를 export합니다. 이 범위 밖의 프로젝트도 카드와 진행은 표시되지만 기획서 열람·변경 감지는 불가능합니다.
 3. 결재 대기(기본 100초)보다 도구 제한 시간이 길어야 합니다. Claude는 `MCP_TOOL_TIMEOUT=325000 claude`로 시작하고, Codex는 `${CODEX_HOME:-$HOME/.codex}/config.toml`의 `[mcp_servers.office]`에 `tool_timeout_sec = 325`를 둡니다([Codex MCP 설정](https://developers.openai.com/codex/mcp/)).
-4. 새 세션에서 Claude는 `/basic-team <작업 요청>`, Codex는 `$basic-team <작업 요청>`으로 실행합니다. office 도구가 있으면 basic-team이 Office 모드로 보고합니다. 작업할 저장소가 퀘스트 보드의 프로젝트 카드로 등록됩니다.
+4. 새 세션에서 Claude는 `/basic-team <작업 요청>`, Codex는 `$basic-team <작업 요청>`으로 실행합니다. office 도구가 있으면 basic-team이 Office 모드로 보고합니다. 작업할 저장소가 임무 현황판의 프로젝트 카드로 등록됩니다.
 
-브라우저에서 [퀘스트 보드 열기](http://127.0.0.1:4780)를 선택합니다. 이미지를 갱신하려면 `docker pull ghcr.io/lukasdeveloperacc/taskreporter:latest` 후 office MCP를 끄고 다시 켭니다. MCP를 끄면 컨테이너만 지우고 volume은 남깁니다. 포트는 호스트의 `127.0.0.1:4780`에만 공개되며 컨테이너 내부의 `HOST=0.0.0.0`은 이 localhost 공개 포트를 위한 설정입니다.
+브라우저에서 [임무 현황판 열기](http://127.0.0.1:4780)를 선택합니다. 이미지를 갱신하려면 `docker pull ghcr.io/lukasdeveloperacc/taskreporter:latest` 후 office MCP를 끄고 다시 켭니다. MCP를 끄면 컨테이너만 지우고 volume은 남깁니다. 포트는 호스트의 `127.0.0.1:4780`에만 공개되며 컨테이너 내부의 `HOST=0.0.0.0`은 이 localhost 공개 포트를 위한 설정입니다.
 
 main에 push하면 [docker 워크플로](.github/workflows/docker.yml)가 amd64·arm64 이미지를 GHCR에 올립니다.
 
@@ -29,11 +29,11 @@ docker compose logs -f office
 
 ## 진행 보고와 결재
 
-`report`가 진행을 보내고 `ask`가 화면에 `결재가 필요해요` 이벤트와 선택지를 만듭니다. 기본 대기는 100,000ms(기존 295초에서 단축)이며 답이 없으면 `status: "pending"`, `ask_id`, `retry_after_sec: 0`, 재호출 안내 `message`를 반환합니다. 스킬은 같은 id로 재호출합니다. 터미널에서 답하려면 Esc로 도구 대기를 끊고 채팅에 답하세요. 리더가 다음 report의 `close_ask_ids`로 앱의 서류를 닫습니다. 기획서 변경 diff가 보고되면 basic-team이 재계획 여부를 묻습니다.
+`report`가 진행을 보내고 `ask`가 화면에 결재 요청과 선택지를 표시합니다. 기본 대기는 100,000ms(기존 295초에서 단축)이며 답이 없으면 `status: "pending"`, `ask_id`, `retry_after_sec: 0`, 재호출 안내 `message`를 반환합니다. 스킬은 같은 id로 재호출합니다. 터미널에서 답하려면 Esc로 도구 대기를 끊고 채팅에 답하세요. 리더가 다음 report의 `close_ask_ids`로 앱의 서류를 닫습니다. 기획서 변경 diff가 보고되면 basic-team이 재계획 여부를 묻습니다.
 
-첫 `report`에서 받은 `run_id`를 이후 보고·질문·조회에 재사용합니다. `close_ask_ids`는 `patch` 밖 최상위 인자이며, stage는 계획·구현·리뷰·수정·마무리·완료·중단으로 시작합니다. task는 id, decision은 title, review는 round+reviewer로 병합합니다. owner가 부서(화면의 직업)를 정하며 `reviewer-*`는 감사팀, `plan-*`는 회의실로 배정합니다. model은 전체 모델 ID, effort는 host에서 확인한 값만 보내고 모르면 생략합니다.
+첫 `report`에서 받은 `run_id`를 이후 보고·질문·조회에 재사용합니다. `close_ask_ids`는 `patch` 밖 최상위 인자이며, stage는 계획·구현·리뷰·수정·마무리·완료·중단으로 시작합니다. task는 id, decision은 title, review는 round+reviewer로 병합합니다. owner가 소속 부서를 정하며 `reviewer-*`는 감사팀, `plan-*`는 회의실로 배정합니다. model은 전체 모델 ID, effort는 host에서 확인한 값만 보내고 모르면 생략합니다.
 
-파티원 카드와 업무 창에서 보고된 model·effort를 확인할 수 있습니다. 리뷰 결과는 `reviews: [{round, reviewer, verdict, note}]`로 보고하며 프로젝트 기록과 해당 파티원 업무 창에 본문까지 표시합니다. 리뷰 task 완료나 task.note만으로는 리뷰 결과가 생성되지 않습니다.
+대원 카드와 업무 창에서 보고된 model·effort를 확인할 수 있습니다. 리뷰 결과는 `reviews: [{round, reviewer, verdict, note}]`로 보고하며 프로젝트 기록과 해당 대원 업무 창에 본문까지 표시합니다. 리뷰 task 완료나 task.note만으로는 리뷰 결과가 생성되지 않습니다.
 
 타입이 있는 strict 스키마로 알 수 없는 필드를 거부하며, `ask.recommended`는 options 안에 있어야 합니다. `report` 응답은 기본적으로 병합된 `state`와 `ended_at`을 포함합니다. 선택 입력 `include_state:false`는 응답의 `state`만 생략하고 나머지 필드를 유지합니다. 미지정 또는 true는 기존 응답을 유지하며 `get_run.state`로 전체 상태를 읽습니다. 스킬은 `report.inputSchema.properties.include_state`의 boolean 지원을 확인한 뒤 사용합니다. 읽기 전용 `get_run({run_id})`으로 해당 실행과 pending·answered 질문을 조회합니다. `report.asks`는 `{ask_id,status:"answered",answer}`를 반복 전달하고 `get_run.asks`는 기존 `id` 등을 유지하면서 `ask_id`를 추가합니다. `ask_id`로 중복 처리하세요. 조회·전송은 수신 확인이 아니며, 보고가 없는 결재 대기 중에는 같은 `ask_id` 재호출을 계속해야 합니다. MCP `tools/list`의 각 도구 `outputSchema`에서 `asks` 및 `retry_after_sec` 지원을 확인할 수 있습니다.
 
@@ -53,7 +53,7 @@ docker compose logs -f office
 
 placements 항목은 `{task_id,owner,department,matched_by}`이며 matched_by는 `lane`, `owner`, `fallback`, `unassigned`입니다. 모르는 nonempty owner의 `fallback`은 `임시 자리`, owner가 없거나 비어 있거나 집계 카드이면 `department:null`·`unassigned`입니다. fallback이면 규칙과 실제 담당자 식별자를 다시 확인하고 필요한 owner 수정은 명시적인 task patch로 보고합니다. 서버가 자동으로 owner를 바꾸지 않습니다. 같은 owner의 여러 작업자 task는 병합된 전체 상태의 현재 직원 배정을 공유하므로 과거 task의 개별 lane과 department가 다를 수 있습니다. 이 값은 데이터에서 계산한 배정이며 브라우저에 캐릭터가 렌더링되었다는 증거나 픽셀 좌표가 아닙니다.
 
-새 run의 첫 report에는 선택 필드 `active_runs`로 같은 프로젝트의 진행 중 실행 요약을 반환합니다. 자신도 진행 중이면 포함하고 종료한 실행은 제외하며 이후 기존 run 보고에는 생략합니다. 첫 쓰기 전 탐색을 대체하지 않고 자동 재개·형제 실행 종료를 수행하지 않습니다. `get_run.last_report_at`은 저장된 마지막 보고 시각이며 조회로 갱신되지 않습니다. 화면에서 실행 이름·ID로 현재 선택을 구별하며 다른 run의 보고가 선택을 바꾸지 않습니다. 파티원 업무 창은 규칙에 없는 owner에 임시 자리 안내를 표시합니다.
+새 run의 첫 report에는 선택 필드 `active_runs`로 같은 프로젝트의 진행 중 실행 요약을 반환합니다. 자신도 진행 중이면 포함하고 종료한 실행은 제외하며 이후 기존 run 보고에는 생략합니다. 첫 쓰기 전 탐색을 대체하지 않고 자동 재개·형제 실행 종료를 수행하지 않습니다. `get_run.last_report_at`은 저장된 마지막 보고 시각이며 조회로 갱신되지 않습니다. 화면에서 실행 이름·ID로 현재 선택을 구별하며 다른 run의 보고가 선택을 바꾸지 않습니다. 대원 업무 창은 규칙에 없는 owner에 임시 자리 안내를 표시합니다.
 
 외부 [lukas-plugin basic-team](https://github.com/lukasdeveloperacc/PersonalAgentPlugins)의 클라이언트 연동에도 이 탐색·배정 확인 순서를 적용하도록 권고합니다. 이 저장소의 변경은 외부 스킬 소스나 설치 캐시를 수정하지 않으며, 이미 설치된 스킬이 자동으로 새 계약을 수행한다고 보장하지 않습니다. 구버전 서버에 탐색 도구가 없으면 기존 보고 계약을 사용하고 신규 탐색을 수행했다고 기록하지 않습니다.
 
@@ -136,9 +136,9 @@ npm run build
 - [디자인 기준](docs/2-DESIGN.md)
 - [데이터베이스와 보관 정책](docs/3-DATABASE.md)
 - [사용자 흐름](docs/4-USERFLOW.md)
-- [진행 보고·퀘스트 화면](docs/requirements/progress-office.md), [결재·실행 연동](docs/requirements/decisions-integration.md), [기획서](docs/requirements/documents.md)
-- [구현·검증 변경 기록](docs/changes/001-office-team-reporter.md), [퀘스트·파티 UI 전환](docs/changes/028-quest-party-ui.md), [문서 관리 규칙](docs/AGENTS.md)
+- [진행 보고·임무 보고서](docs/requirements/progress-office.md), [결재·실행 연동](docs/requirements/decisions-integration.md), [기획서](docs/requirements/documents.md)
+- [구현·검증 변경 기록](docs/changes/001-office-team-reporter.md), [Agent Army 화면과 3D 지휘통제실](docs/changes/032-cyber-command-room.md), [문서 관리 규칙](docs/AGENTS.md)
 
 ## 에셋
 
-파티원 초상화는 [Kenney Roguelike Characters](https://kenney.nl/assets/roguelike-characters)(CC0)를 사용하며 원본 라이선스는 배포 에셋과 함께 보존합니다. 제목·짧은 라벨의 픽셀 폰트는 [Galmuri](https://github.com/quiple/galmuri)(SIL OFL 1.1)이며 라이선스는 `web/public/fonts/LICENSE-galmuri.txt`에 있습니다. `파티 구경하기 · 3D`의 로봇 NPC는 three.js 예제의 [RobotExpressive](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/RobotExpressive)(Quaternius, CC0)입니다. 역할·부서·직급은 서버와 웹이 함께 쓰는 `shared/roles.json`에서 관리합니다([변경 021](docs/changes/021-office-mcp-discovery.md)). 효과음·제품 리플레이·통계·원격 접속은 v1 범위에 포함하지 않습니다.
+번들에 보존된 [Kenney Roguelike Characters](https://kenney.nl/assets/roguelike-characters) 스프라이트는 CC0이며 원본 라이선스는 배포 에셋과 함께 둡니다. 현재 화면의 제목과 본문은 시스템 글꼴을 사용합니다. 기존 [Galmuri](https://github.com/quiple/galmuri) 라이선스는 `web/public/fonts/LICENSE-galmuri.txt`에 보존합니다. `지휘통제실 · 3D`의 로봇 NPC는 three.js 예제의 [RobotExpressive](https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/RobotExpressive)(Quaternius, CC0)입니다. 역할·부서·직급은 서버와 웹이 함께 쓰는 `shared/roles.json`에서 관리합니다([변경 021](docs/changes/021-office-mcp-discovery.md)). 효과음·제품 리플레이·통계·원격 접속은 v1 범위에 포함하지 않습니다.

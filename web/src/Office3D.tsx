@@ -8,8 +8,10 @@ import type { Review, Todo } from '../../shared/contract.ts'
 import type { EmployeeView } from './office.ts'
 import { ROBOT_SCALE, DESK_OFFSET_Z, DESK_HALF_X, DESK_HALF_Z, PLAYER_RADIUS, robotBounds, fitStation, overlapsRobot } from './robotPose.ts'
 import { poseFlyingKick } from './flyingKick.ts'
-import { layoutZones, npcBehavior, npcReply, type NpcBehavior, type Strike } from './office3d.ts'
+import { DESK_FLIGHT_MS, nearestDesk, poseDeskItem, type DeskKick } from './deskKick.ts'
+import { layoutZones, npcBehavior, npcReply, type DeskSpot, type NpcBehavior, type Strike } from './office3d.ts'
 import { placeLabel } from './labelPlacement.ts'
+import { OfficeFloor } from './OfficeFloor.tsx'
 import './office3d.css'
 
 const MODEL_URL = '/models/robot.glb'
@@ -42,7 +44,7 @@ export type Office3DProps = {
   onClose: () => void
 }
 
-const displayName = (name: string) => name === 'leader' ? '부장 · leader' : name
+const displayName = (name: string) => name === 'leader' ? '지휘관 · leader' : name
 const prefersReducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
 
 class WebGLBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -50,7 +52,7 @@ class WebGLBoundary extends Component<{ children: ReactNode }, { failed: boolean
   static getDerivedStateFromError() { return { failed: true } }
   render() {
     return this.state.failed
-      ? <p className="watch__fallback" role="alert">이 브라우저에서는 3D 사무실을 열 수 없어요. 오른쪽 목록에서 파티원을 볼 수 있어요.</p>
+      ? <p className="watch__fallback" role="alert">이 브라우저에서는 3D 지휘통제실을 열 수 없어요. 목록에서 대원을 볼 수 있어요.</p>
       : this.props.children
   }
 }
@@ -74,11 +76,11 @@ function LabelSync({ anchors, labels }: { anchors: Anchors; labels: Map<string, 
       else { element.style.visibility = 'hidden'; continue }
       const distance = camera.position.distanceTo(point)
       point.project(camera)
-      if (Math.abs(point.x) > 1 || Math.abs(point.y) > 1 || Math.abs(point.z) > 1) {
+      const speaking = element.hasAttribute('data-speaking')
+      if (Math.abs(point.z) > 1 || (!speaking && (Math.abs(point.x) > 1 || Math.abs(point.y) > 1))) {
         element.style.visibility = 'hidden'
         continue
       }
-      const speaking = element.hasAttribute('data-speaking')
       const scale = Math.min(1.15, Math.max(speaking ? 0.85 : 0.35, LABEL_SCALE_DISTANCE / distance))
       const width = element.offsetWidth * scale
       const height = element.offsetHeight * scale
@@ -133,19 +135,49 @@ function usePlay(actions: ReturnType<typeof useAnimations>['actions'], clip: str
   }, [actions, clip, once, reduced, fade, playKey])
 }
 
-function Desk({ x, z, color, screenOn }: { x: number; z: number; color: string; screenOn: boolean }) {
-  return <group position={[x, 0, z + DESK_OFFSET_Z]}>
-    <RoundedBox args={[DESK_HALF_X * 2, 0.08, DESK_HALF_Z * 2]} radius={0.03} position={[0, 0.74, 0]} castShadow receiveShadow><meshStandardMaterial color="#5a679a" roughness={0.55} /></RoundedBox>
-    {[[-0.68, -0.3], [0.68, -0.3], [-0.68, 0.3], [0.68, 0.3]].map(([lx, lz]) => <mesh key={`${lx}${lz}`} position={[lx, 0.36, lz]} castShadow><boxGeometry args={[0.06, 0.72, 0.06]} /><meshStandardMaterial color="#3a4468" /></mesh>)}
-    <group position={[0, 1.08, 0.12]}>
-      <RoundedBox args={[0.78, 0.48, 0.05]} radius={0.02} castShadow><meshStandardMaterial color="#2a3150" /></RoundedBox>
-      <mesh position={[0, 0, -0.03]} rotation={[0, Math.PI, 0]}>
-        <planeGeometry args={[0.7, 0.4]} />
-        <meshStandardMaterial color={screenOn ? '#7be6bd' : '#1b2138'} emissive={screenOn ? '#3fcf9b' : '#000000'} emissiveIntensity={screenOn ? 1.6 : 0} />
-      </mesh>
-      <mesh position={[0, -0.3, 0]}><boxGeometry args={[0.08, 0.14, 0.08]} /><meshStandardMaterial color="#3a4468" /></mesh>
+function Desk({ desk, color, screenOn, kicks }: { desk: DeskSpot; color: string; screenOn: boolean; kicks: Map<string, DeskKick> }) {
+  const monitor = useRef<Group>(null)
+  const keyboard = useRef<Group>(null)
+  const cup = useRef<Group>(null)
+  useFrame(() => {
+    const kick = kicks.get(desk.name)
+    if (!kick || !monitor.current || !keyboard.current || !cup.current) return
+    const elapsed = performance.now() - kick.at
+    poseDeskItem(monitor.current, elapsed, kick.angle, 1.05)
+    poseDeskItem(keyboard.current, elapsed, kick.angle - 0.65, 1.28)
+    poseDeskItem(cup.current, elapsed, kick.angle + 0.8, 1.5)
+    if (elapsed >= DESK_FLIGHT_MS) kicks.delete(desk.name)
+  })
+  useEffect(() => () => { kicks.delete(desk.name) }, [kicks, desk.name])
+  return <group name={`desk:${desk.name}`} position={[desk.x, 0, desk.z + DESK_OFFSET_Z]}>
+    <RoundedBox args={[DESK_HALF_X * 2, 0.08, DESK_HALF_Z * 2]} radius={0.03} position={[0, 0.74, 0]} castShadow receiveShadow><meshStandardMaterial color="#526975" roughness={0.65} /></RoundedBox>
+    {[-0.65, 0.65].map((x) => <mesh key={x} position={[x, 0.35, 0.02]} castShadow><boxGeometry args={[0.09, 0.7, 0.52]} /><meshStandardMaterial color="#334653" /></mesh>)}
+    <group position={[0, 1.09, 0.17]}>
+      <group name="desk-monitor" ref={monitor}>
+        <RoundedBox args={[0.89, 0.47, 0.075]} radius={0.025} castShadow><meshStandardMaterial color="#1d2b34" /></RoundedBox>
+        <mesh position={[0, 0, -0.04]} rotation={[0, Math.PI, 0]}>
+          <planeGeometry args={[0.81, 0.39]} /><meshStandardMaterial color={screenOn ? '#135353' : '#121c25'} />
+        </mesh>
+        {screenOn && [0.44, 0.31, 0.53].map((width, i) => <mesh key={width} position={[0.33 - width / 2, 0.11 - i * 0.07, -0.043]}>
+          <boxGeometry args={[width, 0.018, 0.002]} /><meshBasicMaterial color="#78f3cb" />
+        </mesh>)}
+        <mesh position={[0.29, -0.12, 0.039]}><boxGeometry args={[0.13, 0.014, 0.005]} /><meshBasicMaterial color={screenOn ? '#78f3cb' : '#52646a'} /></mesh>
+        <mesh position={[0, -0.24, 0]}><boxGeometry args={[0.075, 0.1, 0.075]} /><meshStandardMaterial color="#283b48" /></mesh>
+        <mesh position={[0, -0.295, 0]}><boxGeometry args={[0.29, 0.03, 0.18]} /><meshStandardMaterial color="#283b48" /></mesh>
+      </group>
     </group>
-    <mesh position={[0.62, 0.79, -0.22]} castShadow><cylinderGeometry args={[0.07, 0.06, 0.1, 12]} /><meshStandardMaterial color={color} /></mesh>
+    <group position={[-0.08, 0.796, -0.19]}>
+      <group name="desk-keyboard" ref={keyboard}>
+        <mesh castShadow><boxGeometry args={[0.56, 0.032, 0.21]} /><meshStandardMaterial color="#233340" /></mesh>
+        {[-0.055, 0, 0.055].map((z) => <mesh key={z} position={[0, 0.02, z]}><boxGeometry args={[0.46, 0.009, 0.03]} /><meshStandardMaterial color="#738894" /></mesh>)}
+      </group>
+    </group>
+    <group position={[0.6, 0.85, -0.16]}>
+      <group name="desk-cup" ref={cup}>
+        <mesh castShadow><cylinderGeometry args={[0.073, 0.059, 0.14, 12]} /><meshStandardMaterial color={color} /></mesh>
+        <mesh position={[0, 0.071, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[0.059, 12]} /><meshStandardMaterial color="#332b29" /></mesh>
+      </group>
+    </group>
   </group>
 }
 
@@ -196,21 +228,21 @@ function Robot({ member, color, behavior, home, phase, hit, anchors, reduced, on
 
 type PlayerProps = {
   start: Vector3
-  desks: { x: number; z: number }[]
-  bound: number
+  desks: DeskSpot[]
+  room: { halfX: number; halfZ: number }
   enabled: () => boolean
   anchors: Anchors
   reduced: boolean
   onMove: (position: Vector3) => void
   onNear: (name: string | null) => void
   onInteract: (name: string) => void
-  onStrike: (name: string, strike: Strike, from: Vector3) => void
+  onStrike: (name: string | null, strike: Strike, from: Vector3) => void
 }
 
 function Player(props: PlayerProps) {
   const latest = useRef(props)
   latest.current = props
-  const { start, desks, bound, anchors, reduced } = props
+  const { start, desks, room, anchors, reduced } = props
   const { model, animations, measure, bounds } = useRobot(PLAYER_COLOR)
   const root = useRef<Group>(null)
   const { actions } = useAnimations(animations, root)
@@ -231,12 +263,6 @@ function Player(props: PlayerProps) {
   }, [anchors])
 
   useEffect(() => {
-    const faceNear = () => {
-      const target = near.current && anchors.get(`npc:${near.current}`)
-      const group = root.current
-      if (!target || !group || target instanceof Vector3) return
-      group.rotation.y = Math.atan2(target.position.x - group.position.x, target.position.z - group.position.z)
-    }
     const down = (event: KeyboardEvent) => {
       if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey || !latest.current.enabled()) return
       if (MOVE_KEYS[event.code]) { event.preventDefault(); held.current.add(event.code); return }
@@ -244,9 +270,14 @@ function Player(props: PlayerProps) {
       if (event.code === 'Enter' && near.current) { event.preventDefault(); latest.current.onInteract(near.current) }
       if ((event.code === 'KeyQ' || event.code === 'KeyW') && !strike.current) {
         event.preventDefault()
-        faceNear()
-        actions[event.code === 'KeyQ' ? 'Punch' : 'WalkJump']?.reset()
-        strike.current = { kind: event.code === 'KeyQ' ? 'punch' : 'kick', at: performance.now(), landed: false }
+        const kind = event.code === 'KeyQ' ? 'punch' : 'kick'
+        const group = root.current
+        if (!group) return
+        const npc = near.current ? anchors.get(`npc:${near.current}`) : undefined
+        const target = npc && !(npc instanceof Vector3) ? npc.position : kind === 'kick' ? nearestDesk(latest.current.desks, group.position) : undefined
+        if (target) group.rotation.y = Math.atan2(target.x - group.position.x, target.z - group.position.z)
+        actions[kind === 'punch' ? 'Punch' : 'WalkJump']?.reset()
+        strike.current = { kind, at: performance.now(), landed: false }
       }
     }
     const up = (event: KeyboardEvent) => { held.current.delete(event.code) }
@@ -278,7 +309,7 @@ function Player(props: PlayerProps) {
       group.rotation.y = Math.atan2(step.x, step.z)
       step.multiplyScalar(PLAYER_SPEED * Math.min(delta, 0.05))
       const blocked = (px: number, pz: number) => {
-        if (Math.hypot(px, pz) > bound || desks.some((desk) =>
+        if (Math.abs(px) > room.halfX || Math.abs(pz) > room.halfZ || desks.some((desk) =>
           Math.abs(px - desk.x) < DESK_HALF_X + PLAYER_RADIUS && Math.abs(pz - desk.z) < DESK_HALF_Z + PLAYER_RADIUS)) return true
         for (const [key, anchor] of anchors) {
           if (key.startsWith('npc:') && !(anchor instanceof Vector3) && anchor.userData.footprint
@@ -313,7 +344,7 @@ function Player(props: PlayerProps) {
     const elapsed = now - action.at
     if (!action.landed && elapsed >= IMPACT_MS[action.kind]) {
       action.landed = true
-      if (near.current) latest.current.onStrike(near.current, action.kind, group.position.clone())
+      latest.current.onStrike(near.current, action.kind, group.position.clone())
     }
     if (elapsed >= STRIKE_MS[action.kind]) strike.current = null
   })
@@ -354,6 +385,7 @@ export default function Office3D({ title, members, verdicts, todos, askPending, 
   const zones = useMemo(() => layoutZones(members), [members])
   const [selected, setSelected] = useState<string | null>(null)
   const [near, setNear] = useState<string | null>(null)
+  const kicks = useMemo(() => new Map<string, DeskKick>(), [])
   const [hits, setHits] = useState<Record<string, Hit>>({})
   const ordering = Object.keys(hits).length > 0
   const [said, setSaid] = useState('')
@@ -375,7 +407,7 @@ export default function Office3D({ title, members, verdicts, todos, askPending, 
   for (const zone of zones) anchors.set(`zone:${zone.key}`, new Vector3(zone.x, 0.1, zone.z + zone.depth / 2))
   const labelRef = (key: string) => (element: HTMLElement | null) => { if (element) labels.set(key, element); else labels.delete(key) }
   const behaviors = new Map(members.map((member) => [member.name, npcBehavior(member, { verdict: verdicts.get(member.name), askPending, reducedMotion: reduced })]))
-  const desks = useMemo(() => zones.flatMap((zone) => zone.desks.map((desk) => ({ x: desk.x, z: desk.z + DESK_OFFSET_Z }))), [zones])
+  const desks = useMemo(() => zones.flatMap((zone) => zone.desks.map((desk) => ({ ...desk, z: desk.z + DESK_OFFSET_Z }))), [zones])
   const start = useMemo(() => {
     const front = desks.reduce<(typeof desks)[number] | undefined>((nearest, desk) =>
       !nearest || desk.z > nearest.z || (desk.z === nearest.z && Math.abs(desk.x) < Math.abs(nearest.x)) ? desk : nearest, undefined)
@@ -410,13 +442,21 @@ export default function Office3D({ title, members, verdicts, todos, askPending, 
     // Return keyboard interaction to the stage when Enter opened the dialog.
     onSelect(name, fly ? listRef.current?.querySelector<HTMLElement>(`[data-member="${CSS.escape(name)}"]`) ?? null : stageRef.current)
   }
-  const strike = (name: string, kind: Strike, from: Vector3) => {
+  const strike = (name: string | null, kind: Strike, from: Vector3) => {
+    if (kind === 'kick') {
+      const desk = name ? desks.find((item) => item.name === name) : nearestDesk(desks, from)
+      if (desk) {
+        if (!reduced) kicks.set(desk.name, { at: performance.now(), angle: Math.atan2(desk.x - from.x, desk.z - from.z) })
+        if (!name) setSaid(`${displayName(desk.name)}의 책상 위 장비를 찼습니다.`)
+      }
+    }
+    if (!name) return
     const member = members.find((candidate) => candidate.name === name)
     if (!member) return
     const line = npcReply(member, { strike: kind, verdict: verdicts.get(name), askPending, todos: todos.get(name) })
     const at = performance.now()
     setHits((value) => ({ ...value, [name]: { strike: kind, at, from, line } }))
-    setSaid(`대표: ${REPORT_ORDER} ${displayName(name)}: ${line}`)
+    setSaid(`사령관: ${REPORT_ORDER} ${displayName(name)}: ${line}`)
     const timer = window.setTimeout(() => {
       timers.current.delete(timer)
       setHits((value) => { if (value[name]?.at !== at) return value; const next = { ...value }; delete next[name]; return next })
@@ -426,33 +466,29 @@ export default function Office3D({ title, members, verdicts, todos, askPending, 
   const gameKeysEnabled = () => !blockedRef.current && (document.activeElement === stageRef.current || document.activeElement === document.body)
 
   // Portal: page sections use transforms/backdrop filters that would trap a fixed overlay.
-  return createPortal(<div className="watch" role="dialog" aria-modal="true" aria-label={`${title} 파티 구경하기`}>
+  return createPortal(<div className="watch" role="dialog" aria-modal="true" aria-label={`${title} 지휘통제실`}>
     <div ref={stageRef} className="watch__canvas" tabIndex={0} role="application"
-      aria-label="3D 사무실. 방향키로 이동하고, 파티원 옆에서 Enter로 업무를 봐요. Q는 펀치, W는 날아차기예요.">
+      aria-label="사이버 부대 지휘통제실. 방향키로 이동하고, 대원 옆에서 Enter로 업무를 봐요. Q는 펀치, W는 대원이나 단말을 향한 날아차기예요.">
       <WebGLBoundary>
         <Canvas shadows dpr={[1, 2]} camera={{ position: [extent * 0.35 * fit, extent * 1.05 * fit, extent * 1.45 * fit], fov: 38 }} onPointerMissed={() => setSelected(null)}>
-          <color attach="background" args={['#1a2240']} />
-          <fog attach="fog" args={['#1a2240', extent * 2.4 * fit, extent * 4.5 * fit]} />
+          <color attach="background" args={['#101c22']} />
+          <fog attach="fog" args={['#101c22', extent * 2.4 * fit, extent * 4.5 * fit]} />
           <ambientLight intensity={0.45} />
           <hemisphereLight args={['#dfe5ff', '#3a4466', 1.5]} />
           <directionalLight position={[extent * 0.6, extent * 1.4, extent * 0.9]} intensity={2.6} castShadow shadow-mapSize={[2048, 2048]} shadow-camera-left={-extent * 1.2} shadow-camera-right={extent * 1.2} shadow-camera-top={extent * 1.2} shadow-camera-bottom={-extent * 1.2} />
-          <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow><circleGeometry args={[extent * 3, 64]} /><meshStandardMaterial color="#2d375c" /></mesh>
-          {zones.map((zone) => <mesh key={zone.key} position={[zone.x, 0, zone.z]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-            <planeGeometry args={[zone.width, zone.depth]} />
-            <meshStandardMaterial color={zone.color} transparent opacity={0.6} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} />
-          </mesh>)}
+          <OfficeFloor zones={zones} halfX={halfX} halfZ={halfZ} />
           <Suspense fallback={null}>
             {zones.map((zone) => <group key={zone.key}>
               {zone.desks.map((desk) => {
                 const member = members.find(({ name }) => name === desk.name)!
                 const behavior = behaviors.get(member.name)!
                 return <group key={desk.name}>
-                  <Desk x={desk.x} z={desk.z} color={zone.color} screenOn={behavior.screenOn} />
+                  <Desk desk={desk} color={zone.color} screenOn={behavior.screenOn} kicks={kicks} />
                   <Robot member={member} color={zone.color} behavior={behavior} home={desk} phase={desk.x + desk.z} hit={hits[member.name]} anchors={anchors} reduced={reduced} onSelect={() => select(member.name)} />
                 </group>
               })}
             </group>)}
-            <Player start={start} desks={desks} bound={extent * 1.6} enabled={gameKeysEnabled} anchors={anchors} reduced={reduced}
+            <Player start={start} desks={desks} room={{ halfX, halfZ }} enabled={gameKeysEnabled} anchors={anchors} reduced={reduced}
               onMove={(position) => { if (focus.current !== position) flyTo(position, 7) }}
               onNear={setNear} onInteract={(name) => select(name, { fly: false })} onStrike={strike} />
             <ContactShadows position={[0, 0.02, 0]} scale={extent * 3} opacity={0.4} blur={2.4} far={4} />
@@ -467,7 +503,7 @@ export default function Office3D({ title, members, verdicts, todos, askPending, 
       {zones.map((zone) => <span key={zone.key} ref={labelRef(`zone:${zone.key}`)} data-hang="" className="zone-label" style={{ borderColor: zone.color }}>{zone.name}</span>)}
       <span ref={labelRef('player')} data-speaking={ordering || undefined} className="npc-label npc-label--player">
         {ordering && <span className="npc-label__say npc-label__say--order">{REPORT_ORDER}</span>}
-        <span className="npc-label__name">대표 · 나</span>
+        <span className="npc-label__name">사령관 · 나</span>
       </span>
       {members.map((member) => {
         const hit = hits[member.name]
@@ -482,23 +518,24 @@ export default function Office3D({ title, members, verdicts, todos, askPending, 
     </div>
     <header className="watch__hud">
       <div>
-        <p className="eyebrow">파티 구경하기</p>
+        <p className="eyebrow">사이버 부대 지휘통제실</p>
         <h2>{title}</h2>
-        <p className="watch__help">방향키 이동 · Q 펀치 · W 날아차기 · 드래그 회전 · 스크롤 확대</p>
+        <p className="watch__help">방향키 이동 · Q 펀치 · W 날아차기 (대원·단말) · 드래그 회전 · 스크롤 확대</p>
       </div>
       <button type="button" className="watch__close" onClick={onClose}>닫기</button>
     </header>
     <div className="watch__prompt">
       {near
         ? <p><strong>{displayName(near)}</strong> 옆이에요 · <kbd>Enter</kbd> 업무 보기 · <kbd>Q</kbd> 펀치 · <kbd>W</kbd> 날아차기</p>
-        : <p>방향키로 파티원에게 다가가 보세요</p>}
+        : <p>방향키로 대원에게 다가가 보세요</p>}
     </div>
     <p className="visually-hidden" aria-live="polite">{said}</p>
-    <nav className="watch__roster" aria-label="파티원 목록">
+    <nav className="watch__roster" aria-label="대원 명단">
+      <div className="watch__roster-head"><strong>근무 현황</strong><span>작업 중 {members.filter((member) => member.state === 'typing').length} / {members.length}명</span></div>
       <ul ref={listRef}>
         {members.map((member) => <li key={member.name}>
           <button type="button" data-member={member.name} aria-pressed={selected === member.name} className={`roster-item roster-item--${member.state}`} onClick={() => select(member.name)}>
-            <strong>{displayName(member.name)}</strong><span>{member.statusLabel}</span>
+            <strong>{displayName(member.name)}</strong><span>{member.statusLabel}{member.state === 'typing' && member.task ? ` · ${member.task.title || member.task.id}` : ''}</span>
           </button>
         </li>)}
       </ul>

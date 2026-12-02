@@ -1,7 +1,7 @@
 import type { Review } from '../../shared/contract.ts'
 import { roles } from '../../shared/office-roles.ts'
 import { STATION_DEPTH, STATION_WIDTH } from './robotPose.ts'
-import type { EmployeeView } from './office.ts'
+import { unitName, type EmployeeView } from './office.ts'
 
 /** Clip names inside web/public/models/robot.glb (three.js RobotExpressive, CC0). */
 export type NpcClip = 'Idle' | 'Walking' | 'Wave' | 'ThumbsUp' | 'Yes' | 'No' | 'Sitting'
@@ -45,7 +45,7 @@ export function layoutZones(members: Pick<EmployeeView, 'name' | 'department'>[]
     const x = ((index % ZONES_PER_ROW) - (columns - 1) / 2) * cell.width
     const z = (Math.floor(index / ZONES_PER_ROW) - (rowCount - 1) / 2) * cell.depth
     return {
-      key: department.key, name: department.name, color: department.color, x, z, width, depth,
+      key: department.key, name: unitName(department.name), color: department.color, x, z, width, depth,
       desks: names.map((name, i) => ({
         name,
         x: x + ((i % cols) - (cols - 1) / 2) * STATION_WIDTH,
@@ -60,14 +60,14 @@ export type Strike = 'punch' | 'kick'
 /** What a member says when the player hits them: only reported facts, never invented progress. */
 export function npcReply(member: EmployeeView, { strike, verdict, askPending, todos = [] }: { strike: Strike; verdict?: Review['verdict']; askPending: boolean; todos?: { done?: boolean }[] }): string {
   const ouch = strike === 'kick' ? '으악!' : '아야!'
-  const review = verdict === 'PASS' ? ' 리뷰는 승인받았어요.' : verdict === 'CHANGES_REQUIRED' ? ' 리뷰에서 반려됐어요.' : ''
-  const last = member.lastCompletedTask ? ` 마지막으로 「${member.lastCompletedTask.title}」를 끝냈어요.` : ''
-  if (askPending && member.name === 'leader') return `${ouch} 대표님 결재를 기다리고 있어요.${review}`
+  const review = verdict === 'PASS' ? ' 리뷰 승인받았습니다.' : verdict === 'CHANGES_REQUIRED' ? ' 리뷰에서 반려됐습니다.' : ''
+  const last = member.lastCompletedTask ? ` 마지막으로 「${member.lastCompletedTask.title}」 완료했습니다.` : ''
+  if (askPending && member.name === 'leader') return `${ouch} 사령관 결재 대기 중입니다.${review}`
   if (member.state === 'typing' && member.task) {
     const progress = todos.length ? ` (TODO ${todos.filter(({ done }) => done).length}/${todos.length})` : ''
-    return `${ouch} 「${member.task.title || member.task.id}」 하는 중이에요${progress}.${review}`
+    return `${ouch} 「${member.task.title || member.task.id}」 수행 중입니다${progress}.${review}`
   }
-  if (member.state === 'away') return `${ouch} 한동안 보고가 없어서 지금 상태는 저도 몰라요.${review}`
-  if (member.state === 'gone') return `${ouch} 이번 퀘스트는 끝났어요.${last}${review}`
-  return `${ouch} 지금은 ${member.statusLabel} 상태예요.${last}${review}`
+  if (member.state === 'away') return `${ouch} 추가 보고가 없어 현재 상황은 미확인입니다.${review}`
+  if (member.state === 'gone') return `${ouch} 이번 임무는 종료됐습니다.${last}${review}`
+  return `${ouch} 지금은 ${member.statusLabel} 상태입니다.${last}${review}`
 }

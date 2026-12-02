@@ -58,7 +58,7 @@ export function AskDialog({ ask, onClose }: AskDialogProps) {
     <div className="dialog-scrim" onMouseDown={(event) => { if (event.target === event.currentTarget && !sending) onClose() }}>
       <section className="ask-dialog" role="dialog" aria-modal="true" aria-labelledby="ask-title" aria-describedby="ask-question">
         <div className="ask-dialog__top"><span className="stamp stamp--pending">결재 서류</span><button type="button" className="icon-button" aria-label="결재 창 닫기" onClick={onClose} disabled={sending}>닫기</button></div>
-        <h2 id="ask-title">대표님의 결정이 필요합니다</h2>
+        <h2 id="ask-title">사령관 결재 요청</h2>
         <p id="ask-question" className="ask-question">{ask.question}</p>
         <div className="ask-options">
           {ask.options.map((option, index) => (
@@ -78,7 +78,7 @@ export function DocNotice({ path, onDismiss }: { path: string; onDismiss: () => 
   return (
     <aside className="doc-notice" role="status">
       <span className="doc-notice__mark" aria-hidden="true">!</span>
-      <div><strong>기획 변경 공지</strong><p>{path} 문서가 바뀌었습니다. 리더가 다음 보고에서 변경 내용을 확인합니다.</p></div>
+      <div><strong>기획 변경 공지</strong><p>{path} 문서가 바뀌었습니다. 지휘관이 다음 보고에서 변경 내용을 확인합니다.</p></div>
       <button type="button" aria-label="기획 변경 공지 닫기" onClick={onDismiss}>확인</button>
     </aside>
   )
@@ -96,13 +96,13 @@ export function Journal({ runs, onOpenSnapshot }: { runs: RunView[]; onOpenSnaps
 
   return (
     <section className="journal panel-section" aria-labelledby="journal-title">
-      <div className="panel-heading"><div><h2 id="journal-title">업무 일지</h2><p>마친 run의 마지막 기록</p></div><span>{ordered.length}건</span></div>
+      <div className="panel-heading"><div><h2 id="journal-title">업무 일지</h2><p>종료된 임무의 마지막 보고</p></div><span>{ordered.length}건</span></div>
       <ul className="journal-list">
         {ordered.map((run) => (
           <li key={run.id}>
             <button type="button" onClick={() => open(run)}>
               <span className={`stamp ${run.state.stage?.startsWith('중단') ? 'stamp--stop' : 'stamp--done'}`}>{run.state.stage?.startsWith('중단') ? '중단' : '완료'}</span>
-              <span className="journal-entry"><strong>{run.title || run.state.title || '제목 없는 run'}</strong><small>{formatDate(run.ended_at)}</small></span>
+              <span className="journal-entry"><strong>{run.title || run.state.title || '제목 없는 임무'}</strong><small>{formatDate(run.ended_at)}</small></span>
               <span className="journal-arrow" aria-hidden="true">열기</span>
             </button>
           </li>
@@ -149,7 +149,7 @@ export function DocumentPanel({ run, revision = 0 }: { run: RunView; revision?: 
     <section className="document-panel panel-section" aria-labelledby="document-title">
       <div className="panel-heading"><div><h2 id="document-title">기획서</h2><p>{run.doc_path || '연결된 문서가 없습니다'}</p></div><span aria-hidden="true">읽기 전용</span></div>
       {!run.doc_accessible && <p className="document-unavailable">기획서 열람·변경 감지 불가</p>}
-      {run.doc_accessible && !run.doc_path && <p className="document-unavailable">이 run에는 연결된 기획서가 없습니다.</p>}
+      {run.doc_accessible && !run.doc_path && <p className="document-unavailable">이 임무에는 연결된 기획서가 없습니다.</p>}
       {loading && <p className="inline-state" role="status">기획서를 불러오는 중…</p>}
       {error && <p className="inline-error" role="alert">{error}</p>}
       {document && <pre className="document-text">{document.text}</pre>}

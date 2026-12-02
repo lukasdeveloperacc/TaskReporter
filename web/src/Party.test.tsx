@@ -7,7 +7,7 @@ import { Party } from './Party.tsx'
 // WebGL is unavailable in jsdom; the stub keeps the contract Party relies on.
 vi.mock('./Office3D.tsx', () => ({
   default: ({ members, blocked, onSelect, onClose }: { members: { name: string }[]; blocked: boolean; onSelect: (name: string, trigger: HTMLElement | null) => void; onClose: () => void }) =>
-    <div role="dialog" aria-label="3D 사무실" data-blocked={blocked}>
+    <div role="dialog" aria-label="3D 지휘통제실" data-blocked={blocked}>
       {members.map(({ name }) => <button key={name} type="button" onClick={(event) => onSelect(name, event.currentTarget)}>{`3D ${name}`}</button>)}
       <button type="button" onClick={onClose}>3D 닫기</button>
     </div>,
@@ -15,7 +15,7 @@ vi.mock('./Office3D.tsx', () => ({
 
 const now = Date.parse('2026-10-19T12:00:00.000Z')
 const run: RunView = {
-  id: 'run-1', project_path: '/workspace/repo', title: '퀘스트', doc_path: null, doc_accessible: false,
+  id: 'run-1', project_path: '/workspace/repo', title: '현황판 임무', doc_path: null, doc_accessible: false,
   last_report_at: new Date(now).toISOString(), ended_at: null,
   state: {
     stage: '구현',
@@ -36,7 +36,7 @@ describe('Party', () => {
     expect(cards[0].textContent).toContain('TODO 1/4')
     expect(cards[0].textContent).toContain('claude-sonnet-5-5')
     expect(cards[0].textContent).toContain('노력 · high')
-    const leader = screen.getByRole('button', { name: '부장 · leader 자세히 보기' })
+    const leader = screen.getByRole('button', { name: '지휘관 · leader 자세히 보기' })
     expect(leader.textContent).toContain('노력 · 미보고')
     expect(screen.getByRole('button', { name: 'Karpathy Agent 자세히 보기' }).textContent).toContain('승인 R2')
   })
@@ -67,15 +67,15 @@ describe('Party', () => {
 
   it('opens the 3D view, shows a member picked there, and returns focus when closed', async () => {
     render(<Party run={run} now={now} />)
-    const watch = screen.getByRole('button', { name: '파티 구경하기 · 3D' })
+    const watch = screen.getByRole('button', { name: '지휘통제실 · 3D' })
     fireEvent.click(watch)
     fireEvent.click(await screen.findByRole('button', { name: '3D frontend-1' }))
     expect(screen.getByRole('dialog', { name: 'frontend-1 업무' })).toBeTruthy()
-    expect(screen.getByRole('dialog', { name: '3D 사무실' }).getAttribute('data-blocked')).toBe('true')
+    expect(screen.getByRole('dialog', { name: '3D 지휘통제실' }).getAttribute('data-blocked')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: '닫기' }))
     await waitFor(() => expect(document.activeElement?.textContent).toBe('3D frontend-1'))
     fireEvent.click(screen.getByRole('button', { name: '3D 닫기' }))
-    expect(screen.queryByRole('dialog', { name: '3D 사무실' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: '3D 지휘통제실' })).toBeNull()
     await waitFor(() => expect(document.activeElement).toBe(watch))
   })
 })

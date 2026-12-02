@@ -153,7 +153,7 @@ export function EmployeeReport({ owner, runs, currentRunId, tab, onTabChange, no
             {reviews.length > 0 && <ReviewResults reviews={reviews} />}
             {tasks.length ? <ul className="employee-report__tasks">{tasks.map((task, index) => <li key={`${task.id}-${index}`}><TaskReport task={task} now={now} headingLevel={4} /></li>)}</ul> : <p>보고된 작업이 없습니다.</p>}
           </li>
-        })}</ul> : <p>이 직원에 대해 보고된 이전 업무가 없습니다.</p>}
+        })}</ul> : <p>이 대원의 이전 업무 보고가 없습니다.</p>}
       </>}
     </div>
   </section>

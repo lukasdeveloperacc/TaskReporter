@@ -1,16 +1,19 @@
-.watch { position: fixed; z-index: 25; inset: 0; background: #1a2240; animation: pop .3s var(--ease-out) both; }
+.watch { position: fixed; z-index: 25; inset: 0; background: #131d23; animation: pop .3s var(--ease-out) both; }
 .watch__canvas { position: absolute; inset: 0; outline: none; }
 .watch__canvas:focus-visible { box-shadow: inset 0 0 0 3px var(--ochre); }
 .watch__fallback { position: absolute; top: 50%; left: 50%; max-width: 420px; margin: 0; padding: 18px; transform: translate(-50%, -50%); border: 1px solid var(--line-dark); border-radius: var(--radius); background: var(--surface); color: var(--ink-soft); text-align: center; }
 .watch__hud { position: absolute; top: 16px; right: 16px; left: 16px; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; pointer-events: none; }
-.watch__hud > div { max-width: 520px; padding: 14px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: rgb(12 16 32 / 72%); backdrop-filter: blur(10px); pointer-events: auto; }
+.watch__hud > div { max-width: 520px; padding: 14px 18px; border: 1px solid #486466; border-radius: 5px; background: rgb(14 26 29 / 92%); backdrop-filter: blur(10px); pointer-events: auto; }
+.watch__hud .eyebrow { color: #9bd6ca; }
 .watch__hud h2 { margin: 4px 0 4px; font-size: clamp(18px, 2.4vw, 24px); line-height: 1.3; overflow-wrap: anywhere; }
 .watch__help { margin: 0; color: var(--ink-soft); font-size: 13px; }
 .watch__close { min-width: 72px; min-height: 44px; padding: 8px 16px; border: 1px solid var(--line-dark); border-radius: 12px; background: rgb(12 16 32 / 80%); font-family: var(--pixel-font); pointer-events: auto; }
 .watch__close:hover { background: rgb(30 39 64 / 95%); }
-.watch__roster { position: absolute; right: 16px; bottom: 16px; max-height: min(52vh, 420px); overflow: auto; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: rgb(12 16 32 / 72%); backdrop-filter: blur(10px); }
+.watch__roster { position: absolute; right: 16px; bottom: 16px; max-height: min(52vh, 420px); overflow: auto; padding: 10px; border: 1px solid #486466; border-radius: 5px; background: rgb(14 26 29 / 92%); backdrop-filter: blur(10px); }
+.watch__roster-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 3px 5px 10px; color: #b6e6dc; font: 12px var(--pixel-font); }
+.watch__roster-head span { color: #c4cccb; font: 12px var(--body-font, sans-serif); }
 .watch__roster ul { margin: 0; padding: 0; display: grid; gap: 6px; list-style: none; }
-.roster-item { width: 220px; min-height: 44px; padding: 8px 12px; display: grid; gap: 2px; border: 1px solid transparent; border-radius: 10px; background: rgb(255 255 255 / 5%); text-align: left; }
+.roster-item { width: 220px; min-height: 44px; overflow-wrap: anywhere; padding: 8px 12px; display: grid; gap: 2px; border: 1px solid transparent; border-radius: 4px; background: rgb(255 255 255 / 5%); text-align: left; }
 .roster-item strong { overflow: hidden; font-family: var(--pixel-font); font-size: 13px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .roster-item span { color: var(--ink-soft); font-size: 12px; }
 .roster-item:hover { background: rgb(255 255 255 / 10%); }
@@ -19,7 +22,7 @@
 .watch__labels { position: absolute; inset: 0; overflow: hidden; isolation: isolate; pointer-events: none; }
 .watch__hud, .watch__roster { z-index: 1; }
 .watch__labels > * { position: absolute; top: 0; left: 0; transform-origin: 0 0; visibility: hidden; }
-.npc-label { pointer-events: auto; display: grid; justify-items: center; gap: 1px; padding: 5px 10px 6px; border: 1px solid var(--line-dark); border-radius: 10px; background: rgb(12 16 32 / 85%); color: var(--ink); white-space: nowrap; cursor: pointer; user-select: none; }
+.npc-label { pointer-events: auto; display: grid; justify-items: center; gap: 1px; padding: 5px 10px 6px; border: 1px solid var(--line-dark); border-radius: 4px; background: rgb(13 25 29 / 92%); color: var(--ink); white-space: nowrap; cursor: pointer; user-select: none; }
 .npc-label__emote { justify-self: end; min-width: 22px; padding: 1px 5px; border-radius: 999px; background: var(--surface-raised); color: var(--ink-soft); font-family: var(--pixel-font); font-size: 11px; }
 .npc-label__name { font-family: var(--pixel-font); font-size: 13px; }
 .npc-label__status { color: var(--ink-soft); font-size: 11px; }
@@ -27,11 +30,6 @@
 .npc-label--typing .npc-label__status, .npc-label--typing .npc-label__emote { color: var(--teal-deep); }
 .npc-label--selected { border-color: var(--ochre); box-shadow: 0 0 16px rgb(245 196 81 / 35%); }
 .zone-label { display: inline-block; padding: 3px 10px; border: 1px solid; border-radius: 6px; background: rgb(12 16 32 / 75%); color: var(--ink); font-family: var(--pixel-font); font-size: 13px; white-space: nowrap; pointer-events: none; }
-.watch-loading { position: fixed; z-index: 25; inset: 0; display: grid; place-items: center; background: rgb(12 16 32 / 92%); color: var(--ink-soft); font-family: var(--pixel-font); }
-.party__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-.party__head .party__title { margin: 0; }
-.watch-button { min-height: 44px; padding: 8px 16px; border: 1px solid rgb(155 140 255 / 55%); border-radius: 12px; background: linear-gradient(135deg, rgb(155 140 255 / 28%), rgb(91 108 255 / 18%)); color: #e4deff; font-family: var(--pixel-font); box-shadow: 0 0 20px rgb(155 140 255 / 18%); transition: transform .15s var(--ease-out); }
-.watch-button:hover { transform: translateY(-2px); }
 @media (max-width: 640px) {
   .watch__hud > div { max-width: none; flex: 1; }
   .watch__roster { right: 8px; bottom: 8px; left: 8px; max-height: 32vh; }
@@ -39,7 +37,7 @@
 }
 .npc-label--player { pointer-events: none; border-color: var(--ochre); background: rgb(245 196 81 / 22%); color: #ffe7a8; }
 .npc-label--near { border-color: var(--ochre); box-shadow: 0 0 0 2px rgb(245 196 81 / 45%); }
-.npc-label[data-speaking] { max-width: min(230px, 70vw); white-space: normal; }
+.npc-label[data-speaking] { max-width: min(230px, 70vw); white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
 .npc-label__say { padding: 5px 8px; border-radius: 6px; background: #fdf6e3; color: #1d2236; font-size: 13px; font-weight: 600; line-height: 1.4; text-align: left; }
 .npc-label__say--kick { background: #ffe0dc; }
 .npc-label__say--order { background: #ffe7a8; }

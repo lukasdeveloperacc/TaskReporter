@@ -12,7 +12,7 @@
 - `vite.config.ts`·`index.html`: 웹 빌드 설정·진입 HTML과 vitest 설정.
 - `server/`: Node 서버. Express 웹 API, MCP `report`·`ask`, 진행 patch 병합, 기획서 읽기, SQLite 저장. `fixtures/`는 progress 예제와 기대 결과.
 - `shared/`: 서버·웹 공용 계약(타입, `PORT`·`ASK_WAIT_MS`·`STALE_MS` 등), 공용 `roles.json`과 직원 배정 규칙.
-- `web/`: React 앱. `src/`는 퀘스트 보드·퀘스트 화면·파티 UI, `public/sprites/`는 Kenney 픽셀 에셋, `public/fonts/`는 Galmuri 폰트 라이선스, `public/models/`는 3D 보기용 CC0 로봇 모델.
+- `web/`: React 앱. `src/`는 임무 현황판·임무 보고서·대원 명단 UI, `public/sprites/`는 Kenney 픽셀 에셋, `public/fonts/`는 Galmuri 폰트 라이선스, `public/models/`는 3D 보기용 CC0 로봇 모델.
 - `scripts/`: `golden.sh`(원본 progress.py와 병합 결과 비교), `replay.ts`(MCP fixture·ask 재생).
 
 테스트는 별도 폴더 없이 각 소스 옆의 `*.test.ts(x)`에 둔다.

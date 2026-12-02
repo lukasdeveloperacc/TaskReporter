@@ -34,6 +34,7 @@ describe('layoutZones', () => {
       member({ name: 'frontend-1' }),
     ]
     const zones = layoutZones(members)
+    expect(zones[0].name).toBe('지휘부')
     expect(zones.map(({ key }) => key)).toEqual(['부장석', '백엔드팀', '프론트엔드팀'])
     const desks = zones.flatMap((zone) => zone.desks.map((desk) => ({ zone, desk })))
     expect(desks.map(({ desk }) => desk.name).sort()).toEqual(members.map(({ name }) => name).sort())
@@ -54,15 +55,15 @@ describe('layoutZones', () => {
 describe('npcReply', () => {
   it('answers a hit with the reported task, TODO progress and review only', () => {
     const working = member({ state: 'typing', task: { id: 'FE-1', title: '지도 화면', elapsedMin: 3 } })
-    expect(npcReply(working, { strike: 'punch', askPending: false, todos: [{ done: true }, {}, {}] })).toBe('아야! 「지도 화면」 하는 중이에요 (TODO 1/3).')
-    expect(npcReply(working, { strike: 'kick', askPending: false, verdict: 'PASS' })).toBe('으악! 「지도 화면」 하는 중이에요. 리뷰는 승인받았어요.')
+    expect(npcReply(working, { strike: 'punch', askPending: false, todos: [{ done: true }, {}, {}] })).toBe('아야! 「지도 화면」 수행 중입니다 (TODO 1/3).')
+    expect(npcReply(working, { strike: 'kick', askPending: false, verdict: 'PASS' })).toBe('으악! 「지도 화면」 수행 중입니다. 리뷰 승인받았습니다.')
   })
 
   it('covers waiting, away, finished and the leader waiting on an ask', () => {
     const done = { id: 'X', title: '배포' }
-    expect(npcReply(member({ statusLabel: '완료 후 대기', lastCompletedTask: done }), { strike: 'punch', askPending: false })).toBe('아야! 지금은 완료 후 대기 상태예요. 마지막으로 「배포」를 끝냈어요.')
-    expect(npcReply(member({ state: 'away' }), { strike: 'punch', askPending: false, verdict: 'CHANGES_REQUIRED' })).toBe('아야! 한동안 보고가 없어서 지금 상태는 저도 몰라요. 리뷰에서 반려됐어요.')
-    expect(npcReply(member({ state: 'gone' }), { strike: 'kick', askPending: false })).toBe('으악! 이번 퀘스트는 끝났어요.')
-    expect(npcReply(member({ name: 'leader' }), { strike: 'punch', askPending: true })).toBe('아야! 대표님 결재를 기다리고 있어요.')
+    expect(npcReply(member({ statusLabel: '완료 후 대기', lastCompletedTask: done }), { strike: 'punch', askPending: false })).toBe('아야! 지금은 완료 후 대기 상태입니다. 마지막으로 「배포」 완료했습니다.')
+    expect(npcReply(member({ state: 'away' }), { strike: 'punch', askPending: false, verdict: 'CHANGES_REQUIRED' })).toBe('아야! 추가 보고가 없어 현재 상황은 미확인입니다. 리뷰에서 반려됐습니다.')
+    expect(npcReply(member({ state: 'gone' }), { strike: 'kick', askPending: false })).toBe('으악! 이번 임무는 종료됐습니다.')
+    expect(npcReply(member({ name: 'leader' }), { strike: 'punch', askPending: true })).toBe('아야! 사령관 결재 대기 중입니다.')
   })
 })

@@ -21,9 +21,9 @@ describe('Lobby', () => {
     render(<Lobby projects={projects} asks={asks} now={now} onOpen={vi.fn()} onSetVisibility={vi.fn()} onOpenAsk={vi.fn()} />)
 
     expect(screen.getByRole('button', { name: /alpha.*진행 중/ })).toBeTruthy()
-    const betaFloor = screen.getByRole('button', { name: /beta, .*결재 기다림/ })
+    const betaFloor = screen.getByRole('button', { name: /beta, .*결재 대기/ })
     expect(betaFloor.getAttribute('data-status')).toBe('ask')
-    expect(betaFloor.textContent).toContain('결재 기다림')
+    expect(betaFloor.textContent).toContain('결재 대기')
   })
 
   it('opens the clicked project and provides an empty state with no projects', () => {
@@ -33,7 +33,7 @@ describe('Lobby', () => {
     expect(onOpen).toHaveBeenCalledWith('/workspace/alpha')
 
     rerender(<Lobby projects={[]} asks={[]} now={now} onOpen={onOpen} onSetVisibility={vi.fn()} onOpenAsk={vi.fn()} />)
-    expect(screen.getByText('아직 퀘스트가 없어요')).toBeTruthy()
+    expect(screen.getByText('접수된 임무 보고가 없습니다')).toBeTruthy()
   })
 
   it('keeps project cards in a stable path order when report times change', () => {
@@ -48,12 +48,12 @@ describe('Lobby', () => {
     expect(order()).toEqual(['alpha', 'beta'])
   })
 
-  it('lists active quests before resting ones', () => {
+  it('lists projects with active missions before standby projects', () => {
     const resting = { ...project('alpha', [{ ...run('a'), ended_at: '2026-10-19T07:00:00.000Z' }]) }
     render(<Lobby projects={[resting, project('beta', [run('b')])]} asks={[]} now={now} onOpen={vi.fn()} onSetVisibility={vi.fn()} onOpenAsk={vi.fn()} />)
     const groups = screen.getAllByRole('region').map((region) => region.getAttribute('aria-label'))
-    expect(groups).toEqual(['진행 중인 퀘스트', '쉬는 퀘스트'])
-    expect(screen.getByRole('region', { name: '쉬는 퀘스트' }).textContent).toContain('alpha')
+    expect(groups).toEqual(['진행 중인 임무', '대기 프로젝트'])
+    expect(screen.getByRole('region', { name: '대기 프로젝트' }).textContent).toContain('alpha')
   })
 
   it('keeps long names accessible and renders a project with no runs as a disabled card', () => {
@@ -95,7 +95,7 @@ describe('Lobby', () => {
     const alpha = { ...project('alpha', [run('a')]), hidden: true }
     render(<Lobby projects={[alpha]} asks={[]} now={now} onOpen={vi.fn()} onSetVisibility={vi.fn()} onOpenAsk={vi.fn()} />)
 
-    expect(screen.getByText('숨긴 프로젝트만 있어요')).toBeTruthy()
+    expect(screen.getByText('모든 프로젝트가 숨겨져 있습니다')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '숨긴 프로젝트 1개' }))
     expect(screen.getByRole('button', { name: 'alpha 다시 표시' })).toBeTruthy()
   })
@@ -115,7 +115,7 @@ describe('Lobby', () => {
     expect(onSetVisibility).toHaveBeenCalledTimes(1)
 
     await act(async () => { rejectRequest(new Error('offline')) })
-    expect((await screen.findByRole('alert')).textContent).toContain('프로젝트를 숨기지 못했어요. offline')
+    expect((await screen.findByRole('alert')).textContent).toContain('프로젝트를 숨기지 못했습니다. offline')
     expect(screen.getByRole('button', { name: /^alpha,/ })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '다시 시도' }))
     await waitFor(() => expect(onSetVisibility).toHaveBeenCalledTimes(2))
@@ -129,7 +129,7 @@ describe('Lobby', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '숨긴 프로젝트 1개' }))
     fireEvent.click(screen.getByRole('button', { name: 'alpha 다시 표시' }))
-    expect((await screen.findByRole('alert')).textContent).toContain('프로젝트를 다시 표시하지 못했어요. offline')
+    expect((await screen.findByRole('alert')).textContent).toContain('프로젝트를 다시 표시하지 못했습니다. offline')
     expect(screen.getByRole('button', { name: 'alpha 다시 표시' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '다시 시도' }))
     await waitFor(() => expect(onSetVisibility).toHaveBeenCalledTimes(2))
@@ -152,7 +152,7 @@ describe('Lobby', () => {
     const ask: AskView = { id: 'ask-1', run_id: 'active', question: '진행할까요?', options: ['예'], recommended: '예', status: 'pending', answer: null }
     render(<Lobby projects={[project('alpha', [active, newerEnded])]} asks={[ask]} now={now} onOpen={vi.fn()} onSetVisibility={vi.fn()} onOpenAsk={vi.fn()} />)
     const card = screen.getByRole('button', { name: /^alpha,/ })
-    expect(card.getAttribute('aria-label')).toBe('alpha, 작업 active, 결재 기다림, 3장 리뷰, 파티 1명, 결재 1건')
+    expect(card.getAttribute('aria-label')).toBe('alpha, 작업 active, 결재 대기, 3단계 리뷰, 대원 1명, 결재 1건')
     expect(card.textContent).not.toContain('끝난 작업')
   })
 })

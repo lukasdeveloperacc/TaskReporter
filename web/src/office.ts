@@ -21,6 +21,8 @@ export type OfficeView = { employees: EmployeeView[] }
 
 export { departmentOf }
 
+export const unitName = (department: string) => department === '부장석' ? '지휘부' : department
+
 export function rankOf(model?: string): string | null {
   if (!model) return null
   return roles.ranks.find(({ match }) => model.toLowerCase().includes(match))?.rank ?? null

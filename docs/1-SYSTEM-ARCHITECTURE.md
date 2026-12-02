@@ -13,11 +13,11 @@ Node 24 프로세스 하나가 Express 5, MCP SDK의 Streamable HTTP, SQLite와 
 | [server/store.ts](../server/store.ts) | SQLite 스키마·트랜잭션·스냅샷, 작업별 체크인 관찰 기준·쿨다운·요청 이력과 수명주기 조정 |
 | [server/docs.ts](../server/docs.ts) | Markdown 읽기, 실제 경로 경계 검사, diff·변경 감시 |
 | [web/src/App.tsx](../web/src/App.tsx) | hash 경로, 상태 갱신, 프로젝트·run 선택 |
-| [web/src/Lobby.tsx](../web/src/Lobby.tsx), [QuestMap.tsx](../web/src/QuestMap.tsx), [Party.tsx](../web/src/Party.tsx), [Panels.tsx](../web/src/Panels.tsx) | 퀘스트 보드·챕터 지도·파티·결재·기획서·업무 일지 |
-| [web/src/Office3D.tsx](../web/src/Office3D.tsx), [office3d.ts](../web/src/office3d.ts) | 선택형 3D 파티 보기(three.js·react-three-fiber, 버튼을 누를 때만 별도 chunk로 불러옴)와 보고 상태→NPC 동작·책상 배치 규칙 |
-| [web/src/office.ts](../web/src/office.ts) | 파티원 상태 계산(`buildOffice`, 직급·초상화 프레임·부서) |
+| [web/src/Lobby.tsx](../web/src/Lobby.tsx), [QuestMap.tsx](../web/src/QuestMap.tsx), [Party.tsx](../web/src/Party.tsx), [Panels.tsx](../web/src/Panels.tsx) | 임무 현황판·임무 진행 단계·대원 명단·결재·기획서·업무 일지 |
+| [web/src/Office3D.tsx](../web/src/Office3D.tsx), [office3d.ts](../web/src/office3d.ts) | 선택형 3D 지휘통제실(three.js·react-three-fiber, 버튼을 누를 때만 별도 chunk로 불러옴)과 보고 상태→NPC 동작·책상 배치 규칙 |
+| [web/src/office.ts](../web/src/office.ts) | 대원 상태 계산(`buildOffice`, 직급·초상화 프레임·부서) |
 
-[floors.ts](../web/src/floors.ts)는 퀘스트 보드 카드의 프로젝트 경로 정렬을 맡는다. 이전의 걸어 다니는 사무실·엘리베이터·미니맵(`Office.tsx`, `visitor.ts`, `roomNavigation.ts`, `RoomMiniMap.tsx`)은 [변경 028](changes/028-quest-party-ui.md)에서 삭제했다.
+[floors.ts](../web/src/floors.ts)는 임무 현황판 카드의 프로젝트 경로 정렬을 맡는다. 이전의 걸어 다니는 사무실·엘리베이터·미니맵(`Office.tsx`, `visitor.ts`, `roomNavigation.ts`, `RoomMiniMap.tsx`)은 [변경 028](changes/028-quest-party-ui.md)에서 삭제했다.
 
 ## 데이터 흐름과 외부 경계
 
