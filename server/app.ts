@@ -372,7 +372,7 @@ export function createApp({ db, workspaceRoot, now = Date.now, askWaitMs = ASK_W
     recommended: z.string().nullable(), status: z.enum(['pending', 'answered']), answer: z.string().nullable(),
   })
   const getRunOutputSchema = z.object({
-    state: z.record(z.string(), z.unknown()).describe('실행의 전체 진행 상태'),
+    state: z.record(z.string(), z.unknown()).optional().describe('실행의 전체 진행 상태; include_state:false면 생략'),
     run_id: z.string(), project_path: z.string(), stage: z.string().optional(), ended_at: z.string().nullable(),
     last_report_at: z.string().describe('저장된 마지막 보고 시각; 조회는 이 값을 갱신하지 않음'),
     tasks: z.array(z.unknown()), decisions: z.array(z.unknown()), reviews: z.array(z.unknown()),
@@ -382,17 +382,18 @@ export function createApp({ db, workspaceRoot, now = Date.now, askWaitMs = ASK_W
   })
 
   const getRetrosSchema = z.object({
-    skill: z.string().trim().min(1).optional().describe('스킬 이름 필터'),
+    skill: z.string().trim().min(1).optional().describe('스킬 이름 필터; <plugin>:<skill> 형태로 기록된 이름도 포함'),
     category: z.enum(RETRO_CATEGORIES).optional().describe('문제 유형 필터'),
     since: z.iso.datetime({ offset: true }).optional().describe('이 시각(ISO) 이후 회고만; 스킬 수정 전후 구분'),
     project_path: z.string().refine(isAbsolute, 'project_path must be absolute').optional().describe('프로젝트 절대 경로 필터'),
+    include_items: z.boolean().optional().describe('false면 groups[].items와 signals를 생략하고 묶음 수치만 반환; 미지정/true는 전체'),
   }).strict()
   const getRetrosOutputSchema = z.object({
     groups: z.array(z.object({
       skill: z.string(), category: z.string(), run_count: z.number(), skill_versions: z.array(z.string()),
-      last_at: z.string(), candidate: z.boolean(), items: z.array(z.unknown()),
+      last_at: z.string(), candidate: z.boolean(), items: z.array(z.unknown()).optional(),
     })).describe('skill+category 묶음; candidate 우선, run_count·last_at 내림차순'),
-    signals: z.array(z.unknown()).describe('회고가 있는 run별 서버 계산 신호'),
+    signals: z.array(z.unknown()).optional().describe('회고가 있는 run별 서버 계산 신호; include_items:false면 생략'),
     truncated: z.boolean().describe(`최근 ${RETRO_LIMIT}개 회고 행으로 잘렸는지`),
     submission: z.object({
       ended_runs: z.number(), submitted: z.number(), empty: z.number(), missing: z.number(),
@@ -400,7 +401,7 @@ export function createApp({ db, workspaceRoot, now = Date.now, askWaitMs = ASK_W
     }).describe(`종료된 run의 회고 제출 현황; since(ended_at 기준)·project_path만 적용, skill·category는 무시. empty는 retro:[] 제출, recent_missing은 최근 미제출 ${RECENT_MISSING_LIMIT}개`),
   })
 
-  const getRetros = (args: z.infer<typeof getRetrosSchema>) => {
+  const getRetros = ({ include_items, ...args }: z.infer<typeof getRetrosSchema>) => {
     const filter = {
       ...args,
       since: args.since && new Date(args.since).toISOString(),
@@ -420,9 +421,11 @@ export function createApp({ db, workspaceRoot, now = Date.now, askWaitMs = ASK_W
         skill: items[0]!.skill, category: items[0]!.category, run_count: runCount,
         skill_versions: [...new Set(items.map((item) => item.skill_version))],
         last_at: items[0]!.created_at, candidate: runCount >= 2,
-        items: items.map(({ skill: _s, category: _c, ...item }) => item),
+        ...(include_items === false ? {} : { items: items.map(({ skill: _s, category: _c, ...item }) => item) }),
       }
     }).sort((a, b) => Number(b.candidate) - Number(a.candidate) || b.run_count - a.run_count || b.last_at.localeCompare(a.last_at))
+    const submission = db.retroSubmission(filter, RECENT_MISSING_LIMIT)
+    if (include_items === false) return { groups, truncated, submission }
     const signals = [...new Set(kept.map((row) => row.run_id))].map((runId) => {
       const run = db.getRun(runId)!
       const stats = db.checkStats(runId)
@@ -434,7 +437,7 @@ export function createApp({ db, workspaceRoot, now = Date.now, askWaitMs = ASK_W
         todos_ticked: ticks.ticked, todos_ticked_at_close: ticks.at_close,
       }
     })
-    return { groups, signals, truncated, submission: db.retroSubmission(filter, RECENT_MISSING_LIMIT) }
+    return { groups, signals, truncated, submission }
   }
 
   app.post('/mcp', async (req, res) => {
@@ -463,14 +466,15 @@ export function createApp({ db, workspaceRoot, now = Date.now, askWaitMs = ASK_W
     })
     server.registerTool('ask', { description: 'Ask the user for a decision; default wait 100 seconds. On pending, wait retry_after_sec then call with the same ask_id. Answered replies remain available through ask, report.asks and get_run.asks; deduplicate by ask_id.', inputSchema: askSchema, outputSchema: askOutputSchema }, async (args, extra) => jsonResult(await askTool(args, extra, res)))
     server.registerTool('get_run', {
-      description: 'Read a run without changing state; optional task_ids filters tasks, state.tasks, placements and task checks, retaining run-level retro checks and all run metadata. Omit task_ids for full state; deduplicate answered asks by ask_id',
+      description: 'Read a run without changing state; optional task_ids filters tasks, state.tasks, placements and task checks, retaining run-level retro checks and all run metadata. Omit task_ids for full state; include_state:false drops only the duplicated state. Deduplicate answered asks by ask_id',
       inputSchema: z.object({
         run_id: z.string().describe('조회할 실행 id; report 응답에서 받은 run_id'),
         task_ids: z.array(z.string().min(1)).min(1).max(100).optional().describe('선택한 작업만 조회(1~100개 ID); 생략하면 전체. 미등록 ID는 빈 결과, run 수준 메타데이터·결재·리뷰·회고는 유지'),
+        include_state: z.boolean().optional().describe('false면 응답 state만 생략(tasks·decisions·reviews는 최상위에 유지); 미지정/true는 포함'),
       }).strict(),
       outputSchema: getRunOutputSchema,
       annotations: { readOnlyHint: true },
-    }, async ({ run_id, task_ids }) => {
+    }, async ({ run_id, task_ids, include_state }) => {
       const run = db.getRun(run_id)
       if (!run) toolError(`unknown run_id: ${run_id}`)
       const selected = task_ids ? new Set(task_ids) : undefined
@@ -478,7 +482,8 @@ export function createApp({ db, workspaceRoot, now = Date.now, askWaitMs = ASK_W
       return jsonResult({
         checks: db.checks(run.id).filter((check) => !selected || check.task_id === RETRO_TASK_ID || selected.has(check.task_id)),
         asks: db.asks(run.id).map(({ created_at: _, ...ask }) => ({ ...ask, ask_id: ask.id })),
-        run_id: run.id, project_path: run.project_path, state: selected ? { ...run.state, tasks } : run.state, stage: run.state.stage, ended_at: run.ended_at,
+        run_id: run.id, project_path: run.project_path, stage: run.state.stage, ended_at: run.ended_at,
+        ...(include_state === false ? {} : { state: selected ? { ...run.state, tasks } : run.state }),
         last_report_at: run.last_report_at,
         tasks, decisions: run.state.decisions ?? [], reviews: run.state.reviews ?? [],
         retro: db.runRetro(run.id),

@@ -300,7 +300,8 @@ export function openStore(file: string) {
     retros(filter: { skill?: string; category?: string; since?: string; project_path?: string }, limit: number): RetroRow[] {
       const where: string[] = []
       const params: string[] = []
-      if (filter.skill) { where.push('r.skill=?'); params.push(filter.skill) }
+      // Plugin-qualified names (`plugin:skill`) are the same skill to a reader filtering by `skill`.
+      if (filter.skill) { where.push("(r.skill=? OR substr(r.skill, -length(?) - 1)=':' || ?)"); params.push(filter.skill, filter.skill, filter.skill) }
       if (filter.category) { where.push('r.category=?'); params.push(filter.category) }
       if (filter.since) { where.push('r.created_at>=?'); params.push(filter.since) }
       if (filter.project_path) { where.push('runs.project_path=?'); params.push(filter.project_path) }

@@ -218,6 +218,15 @@ describe('office app', () => {
     expect(filtered.checks).toEqual((full.checks as { task_id: string }[]).filter((check) => check.task_id === 'A'))
     for (const key of ['run_id', 'project_path', 'last_report_at', 'stage', 'ended_at', 'asks', 'decisions', 'reviews', 'retro']) expect(filtered[key]).toEqual(full[key])
     expect(db.snapshot(() => false)).toEqual(before)
+    const compact = parseTool(await client.callTool({ name: 'get_run', arguments: { run_id: runId, include_state: false } }))!
+    const { state: _state, ...withoutState } = full
+    expect(compact).toEqual(withoutState)
+    const compactFiltered = parseTool(await client.callTool({ name: 'get_run', arguments: { run_id: runId, task_ids: ['A'], include_state: false } }))!
+    const { state: _filteredState, ...filteredWithoutState } = filtered
+    expect(compactFiltered).toEqual(filteredWithoutState)
+    expect(parseTool(await client.callTool({ name: 'get_run', arguments: { run_id: runId, include_state: true } }))).toEqual(full)
+    expect(await client.callTool({ name: 'get_run', arguments: { run_id: runId, include_state: 'false' } })).toHaveProperty('isError', true)
+    expect(db.snapshot(() => false)).toEqual(before)
     const unknown = parseTool(await client.callTool({ name: 'get_run', arguments: { run_id: runId, task_ids: ['unknown'] } }))!
     expect(unknown).toMatchObject({ tasks: [], state: { tasks: [] }, placements: [], checks: [] })
     for (const task_ids of [[], [''], Array.from({ length: 101 }, () => 'A'), 'A']) {
@@ -657,7 +666,7 @@ describe('office app', () => {
     const reportTool = tools.find((tool) => tool.name === 'report')!
     expect(reportTool.inputSchema.properties!.include_state).toMatchObject({ type: 'boolean' })
     expect(reportTool.outputSchema!.required).not.toContain('state')
-    expect(tools.find((tool) => tool.name === 'get_run')!.outputSchema!.required).toContain('state')
+    expect(tools.find((tool) => tool.name === 'get_run')!.outputSchema!.required).not.toContain('state')
     const first = parseTool(await report(client, base, { include_state: false, patch: { stage: '구현', summary: 'Full summary', todo: 'Next', blockers: 'None', tasks: [{ id: 'T', status: '진행중' }] } }))!
     const runId = String(first.run_id)
     expect(first).not.toHaveProperty('state')
@@ -1002,6 +1011,8 @@ describe('office app', () => {
     const getRetros = tools.find((tool) => tool.name === 'get_retros')!
     expect(getRetros.annotations?.readOnlyHint).toBe(true)
     expect(getRetros.outputSchema?.properties).toHaveProperty('groups')
+    expect(getRetros.inputSchema.properties!.include_items).toMatchObject({ type: 'boolean' })
+    expect(tools.find((tool) => tool.name === 'get_run')!.inputSchema.properties!.include_state).toMatchObject({ type: 'boolean' })
     expect(client.getInstructions()).toContain('get_retros')
     expect((await client.callTool({ name: 'get_retros', arguments: { since: 'Oct 1 2026' } })).isError).toBe(true)
     expect((await client.callTool({ name: 'get_retros', arguments: { project_path: 'relative' } })).isError).toBe(true)
@@ -1039,6 +1050,12 @@ describe('office app', () => {
         checks_answered: 1, checks_closed_unanswered: 0, avg_check_reply_ms: 60_000, todos_ticked: 0, todos_ticked_at_close: 0 },
       expect.objectContaining({ run_id: second, stage: '중단', review_rounds: 0, checks_answered: 0 }),
     ]))
+    const counts = parseTool(await client.callTool({ name: 'get_retros', arguments: { include_items: false } }))!
+    expect(counts).toEqual({
+      groups: (all.groups as Record<string, unknown>[]).map(({ items: _items, ...group }) => group),
+      truncated: all.truncated, submission: all.submission,
+    })
+    expect(await client.callTool({ name: 'get_retros', arguments: { include_items: 'no' } })).toHaveProperty('isError', true)
     const recent = parseTool(await client.callTool({ name: 'get_retros', arguments: { since, category: 'tool_friction' } }))!
     expect(recent.groups).toMatchObject([{ run_count: 1, candidate: false, items: [{ run_id: second }] }])
     const elsewhere = parseTool(await client.callTool({ name: 'get_retros', arguments: { project_path: join(workspace, 'none') } }))!
@@ -1056,6 +1073,15 @@ describe('office app', () => {
       recent_missing: [{ run_id: skipped, project_path: join(workspace, 'project'), ended_at: expect.any(String) }] })
     const later = parseTool(await client.callTool({ name: 'get_retros', arguments: { since: new Date(clock).toISOString() } }))!
     expect(later.submission).toMatchObject({ ended_runs: 1, submitted: 1, empty: 1, missing: 0 })
+    clock += 1_000
+    const qualified = String(parseTool(await report(client, base, { patch: { stage: '완료' }, retro: [
+      { ...entry('other', 'plugin-qualified name'), skill: 'lukas-plugin:basic-team' },
+      { ...entry('other', 'different skill'), skill: 'x-basic-team' },
+    ] }))!.run_id)
+    const bySkill = parseTool(await client.callTool({ name: 'get_retros', arguments: { skill: 'basic-team', since: new Date(clock).toISOString() } }))!
+    expect(bySkill.groups).toEqual([expect.objectContaining({ skill: 'lukas-plugin:basic-team', items: [expect.objectContaining({ run_id: qualified })] })])
+    const exact = parseTool(await client.callTool({ name: 'get_retros', arguments: { skill: 'lukas-plugin:basic-team' } }))!
+    expect(exact.groups).toEqual([expect.objectContaining({ skill: 'lukas-plugin:basic-team', run_count: 1 })])
     await client.close()
   })
 

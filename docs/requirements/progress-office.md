@@ -32,7 +32,7 @@
 
 task의 선택적 `kind`는 `actor | aggregate`이며 생략하면 기존 작업자 동작이다. aggregate는 단일 실행자가 없는 승인 집계다. 작업자 model/effort 누락 체크만 면제하며 TODO·정체·성공 종료 검증은 유지한다. 캐릭터 생성·현재 실행 업무·대기 상태 계산에서 제외하고 placements에는 null 부서·unassigned를 반환한다. owner를 보냈다면 책임 식별자는 보존한다. 실제 작업자의 누락 검사를 피하려고 집계로 보고하지 않는다. kind가 바뀌면 이전 pending 체크를 닫고 새 종류에 맞게 관찰한다.
 
-`get_run`의 선택적 `task_ids`는 1~100개 비어 있지 않은 ID다. 지정하면 tasks·state.tasks·placements·작업별 checks만 해당 ID로 제한하며 run 수준 retro 체크와 metadata·asks·reviews·decisions·retro는 유지한다. 필드 생략 시 기존 전체 조회이며 존재하지 않는 ID는 빈 작업 목록이다. 조회로 상태를 변경하지 않는다. 오래된 서버에서는 지원 스키마를 확인하기 전 새 필드를 보내지 않는다.
+`get_run`의 선택적 `task_ids`는 1~100개 비어 있지 않은 ID다. 지정하면 tasks·state.tasks·placements·작업별 checks만 해당 ID로 제한하며 run 수준 retro 체크와 metadata·asks·reviews·decisions·retro는 유지한다. 필드 생략 시 기존 전체 조회이며 존재하지 않는 ID는 빈 작업 목록이다. 조회로 상태를 변경하지 않는다. 선택 입력 `include_state:false`는 tasks·decisions·reviews와 중복되는 `state`만 생략하며 task_ids와 함께 쓸 수 있다([변경 027](../changes/027-retro-read-path.md)). 오래된 서버에서는 지원 스키마를 확인하기 전 새 필드를 보내지 않는다.
 
 직원 현재 업무는 진행·대기를 먼저 보여주고 최근 완료 작업을 우선 노출한다. 오래된 완료 업무는 접어서 보존한다. 긴 직원 상세에서도 닫기를 바로 찾을 수 있으며 Esc·포커스 복귀를 유지한다. 집계 카드에는 작업자 설정 누락 대신 집계임을 표시한다.
 
