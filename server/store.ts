@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { RETRO_CATEGORIES, RETRO_TASK_ID, STALE_MS, TODO_STALE_MS, type AskView, type CheckView, type ProgressData, type RetroItem, type RetroRow, type RetroSubmission, type RunRetro, type StateSnapshot } from '../shared/contract.ts'
+import { REPORT_REQUEST_TASK_PREFIX, RETRO_CATEGORIES, RETRO_TASK_ID, STALE_MS, TODO_STALE_MS, type AskView, type CheckView, type ProgressData, type RetroItem, type RetroRow, type RetroSubmission, type RunRetro, type StateSnapshot } from '../shared/contract.ts'
 
 export type RunRow = {
   id: string
@@ -175,6 +175,20 @@ export function openStore(file: string) {
     },
     check(id: string): CheckView | undefined {
       return db.prepare('SELECT id, run_id, task_id, owner, question, status, answer, created_at, responded_at FROM checks WHERE id=?').get(id) as CheckView | undefined
+    },
+    reportRequest(runId: string, owner: string): CheckView | undefined {
+      return db.prepare("SELECT * FROM checks WHERE run_id=? AND task_id=? AND status IN ('pending','answered') LIMIT 1")
+        .get(runId, REPORT_REQUEST_TASK_PREFIX + owner) as CheckView | undefined
+    },
+    createReportRequest(runId: string, owner: string, now: number): CheckView {
+      const id = randomUUID()
+      const question = '사령관이 업무 보고를 요청했습니다. 현재 작업과 막힌 점을 Office MCP report로 보고하고 check_replies에 이 요청 ID와 실제 현황을 넣으세요. 진행 중인 업무가 없으면 현재 대기 중이라고 답하세요.'
+      db.prepare("INSERT INTO checks VALUES (?, ?, ?, ?, ?, 'pending', NULL, ?, NULL)")
+        .run(id, runId, REPORT_REQUEST_TASK_PREFIX + owner, owner, question, new Date(now).toISOString())
+      return this.check(id)!
+    },
+    closeCheck(id: string): void {
+      db.prepare("UPDATE checks SET status='closed' WHERE id=? AND status='pending'").run(id)
     },
     replyCheck(id: string, answer: string, now: number): void {
       const check = this.check(id)

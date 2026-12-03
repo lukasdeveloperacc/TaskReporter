@@ -4,12 +4,12 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { ContactShadows, OrbitControls, RoundedBox, useAnimations, useGLTF } from '@react-three/drei'
 import { Box3, LoopOnce, Ray, Vector3, type Group, type Mesh, type MeshStandardMaterial, type Object3D } from 'three'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
-import type { Review, Todo } from '../../shared/contract.ts'
+import type { ReportRequestResult, Review, Todo } from '../../shared/contract.ts'
 import type { EmployeeView } from './office.ts'
 import { ROBOT_SCALE, DESK_OFFSET_Z, DESK_HALF_X, DESK_HALF_Z, PLAYER_RADIUS, robotBounds, fitStation, overlapsRobot } from './robotPose.ts'
 import { poseFlyingKick } from './flyingKick.ts'
 import { DESK_FLIGHT_MS, nearestDesk, poseDeskItem, type DeskKick } from './deskKick.ts'
-import { layoutZones, npcBehavior, npcReply, type DeskSpot, type NpcBehavior, type Strike } from './office3d.ts'
+import { layoutZones, npcBehavior, npcReply, type DeskSpot, type Impact, type NpcBehavior, type Strike } from './office3d.ts'
 import { placeLabel } from './labelPlacement.ts'
 import { OfficeFloor } from './OfficeFloor.tsx'
 import { Uniform3D } from './Uniform3D.tsx'
@@ -24,6 +24,11 @@ const PLAYER_SPEED = 4.2
 const REACH = 2.1
 const HIT_MS = 3200
 const REPORT_ORDER = '내가 물었잖아. 지금 무슨 일 하고 있어? 당장 보고해!'
+const REPORT_REQUEST_FEEDBACK: Record<ReportRequestResult['status'], string> = {
+  pending: '보고 요청 대기 중입니다.',
+  answered: '이전 보고 요청에 답변이 있습니다.',
+  ineligible: '현재 보고 요청 조건에 해당하지 않습니다.',
+}
 const WORK_ORDER = '전원, 지금 당장 일해!'
 const AIM_MS = 90
 const SHOT_INTERVAL_MS = 125
@@ -36,12 +41,14 @@ const STRIKE_MS: Record<Strike, number> = { punch: 800, kick: 840 }
 const IMPACT_MS: Record<Strike, number> = { punch: 300, kick: 390 }
 const KNOCKBACK = { punch: 0.35, kick: 1.1, shoot: 0.55 }
 const MOVE_KEYS: Record<string, [number, number]> = {
-  ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1],
-  KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
 }
 
 type Anchors = Map<string, Object3D | Vector3>
-type Hit = { strike: Strike | 'shoot'; at: number; from: Vector3; line: string }
+type Hit = { strike: Impact; at: number; from: Vector3; line: string }
 type PlayerStrike = { kind: Strike; at: number; landed: boolean }
 type Trigger = { pressed: boolean; fired: boolean; nextAt: number }
 type Pulse = { mesh: Group | null; origin: Vector3; direction: Vector3; at: number | null; distance: number; angle: number }
@@ -53,6 +60,7 @@ export type Office3DProps = {
   todos: Map<string, Todo[]>
   askPending: boolean
   blocked: boolean
+  onRequestReport: (name: string) => Promise<ReportRequestResult>
   onSelect: (name: string, trigger: HTMLElement | null) => void
   onClose: () => void
 }
@@ -486,7 +494,7 @@ function CameraRig({ focus, zoomKey, zoomTo, reduced }: { focus: RefObject<Vecto
   return null
 }
 
-export default function Office3D({ title, members, verdicts, todos, askPending, blocked, onSelect, onClose }: Office3DProps) {
+export default function Office3D({ title, members, verdicts, todos, askPending, blocked, onRequestReport, onSelect, onClose }: Office3DProps) {
   const reduced = useMemo(prefersReducedMotion, [])
   const zones = useMemo(() => layoutZones(members), [members])
   const [selected, setSelected] = useState<string | null>(null)
@@ -495,7 +503,7 @@ export default function Office3D({ title, members, verdicts, todos, askPending, 
   const [hits, setHits] = useState<Record<string, Hit>>({})
   const [workOrderAt, setWorkOrderAt] = useState<number | null>(null)
   const order = workOrderAt !== null ? WORK_ORDER : Object.keys(hits).length ? REPORT_ORDER : null
-  const [said, setSaid] = useState('')
+  const [speech, setSpeech] = useState({ text: '' })
   const [following, setFollowing] = useState(false)
   const [zoom, setZoom] = useState({ key: 0, to: 6 })
   const focus = useRef<Vector3 | null>(null)
@@ -562,22 +570,36 @@ export default function Office3D({ title, members, verdicts, todos, askPending, 
     }, duration)
     timers.current.add(timer)
   }
-  const strike = (name: string | null, kind: Strike, from: Vector3) => {
+  const reactToImpact = (name: string | null, kind: Impact, from: Vector3) => {
     if (kind === 'kick') {
       const desk = name ? desks.find((item) => item.name === name) : nearestDesk(desks, from)
       if (desk) {
         if (!reduced) kicks.set(desk.name, { at: performance.now(), angle: Math.atan2(desk.x - from.x, desk.z - from.z) })
-        if (!name) setSaid(`${displayName(desk.name)}의 책상 위 장비를 찼습니다.`)
+        if (!name) setSpeech({ text: `${displayName(desk.name)}의 책상 위 장비를 찼습니다.` })
       }
     }
-    if (!name) return
+    if (!name || (kind === 'shoot' && hits[name]?.strike === 'shoot')) return
     const member = members.find((candidate) => candidate.name === name)
     if (!member) return
     const line = npcReply(member, { strike: kind, verdict: verdicts.get(name), askPending, todos: todos.get(name) })
     const at = performance.now()
-    setWorkOrderAt(null)
-    showHit(name, { strike: kind, at, from, line }, HIT_MS)
-    setSaid(`사령관: ${REPORT_ORDER} ${displayName(name)}: ${line}`)
+    if (kind !== 'shoot') setWorkOrderAt(null)
+    showHit(name, { strike: kind, at, from, line }, kind === 'shoot' ? SHOT_HIT_MS : HIT_MS)
+    const reply = `${displayName(name)}: ${line}`
+    const announcement = { text: kind === 'shoot' ? reply : `사령관: ${REPORT_ORDER} ${reply}` }
+    setSpeech(announcement)
+    if (kind !== 'kick' || member.statusLabel !== '업무 미보고') return
+    const showRequestFeedback = (feedback: string) => {
+      setHits((value) => {
+        const hit = value[name]
+        return hit?.at === at ? { ...value, [name]: { ...hit, line: `${line} ${feedback}` } } : value
+      })
+      setSpeech((value) => value === announcement ? { text: `${announcement.text} ${feedback}` } : value)
+    }
+    void onRequestReport(name).then(
+      ({ status }) => showRequestFeedback(REPORT_REQUEST_FEEDBACK[status]),
+      () => showRequestFeedback('보고 요청을 등록하지 못했습니다.'),
+    )
   }
   const gameKeysEnabled = () => !blockedRef.current && (document.activeElement === stageRef.current || document.activeElement === document.body)
 
@@ -606,16 +628,12 @@ export default function Office3D({ title, members, verdicts, todos, askPending, 
             </group>)}
             <Player start={start} desks={desks} room={{ halfX, halfZ }} enabled={gameKeysEnabled} anchors={anchors} reduced={reduced}
               onMove={(position) => { if (focus.current !== position) flyTo(position, 7) }}
-              onNear={setNear} onInteract={(name) => select(name, { fly: false })} onStrike={strike}
-              onShotHit={(name, from) => {
-                if (hits[name]?.strike === 'shoot') return
-                showHit(name, { strike: 'shoot', at: performance.now(), from, line: '피격!' }, SHOT_HIT_MS)
-                setSaid(`${displayName(name)} 피격!`)
-              }}
+              onNear={setNear} onInteract={(name) => select(name, { fly: false })} onStrike={reactToImpact}
+              onShotHit={(name, from) => reactToImpact(name, 'shoot', from)}
               onShoot={(position, at) => {
                 if (focus.current !== position) flyTo(position, 7)
                 setWorkOrderAt(at)
-                setSaid(`사령관: ${WORK_ORDER} 전방으로 에너지탄을 발사합니다.`)
+                setSpeech({ text: `사령관: ${WORK_ORDER} 전방으로 에너지탄을 발사합니다.` })
               }} />
             <ContactShadows position={[0, 0.02, 0]} scale={extent * 3} opacity={0.4} blur={2.4} far={4} />
           </Suspense>
@@ -646,7 +664,7 @@ export default function Office3D({ title, members, verdicts, todos, askPending, 
       <div>
         <p className="eyebrow">사이버 부대 지휘통제실</p>
         <h2>{title}</h2>
-        <p className="watch__help">방향키 이동 · Q 펀치 · W 날아차기 · E 길게 눌러 연사 · 드래그 회전 · 스크롤 확대</p>
+        <p className="watch__help">방향키로만 이동 · Q 펀치 · W 날아차기 · E 길게 눌러 연사 · 드래그 회전 · 스크롤 확대</p>
       </div>
       <button type="button" className="watch__close" onClick={onClose}>닫기</button>
     </header>
@@ -655,7 +673,7 @@ export default function Office3D({ title, members, verdicts, todos, askPending, 
         ? <p><strong>{displayName(near)}</strong> 옆이에요 · <kbd>Enter</kbd> 업무 보기 · <kbd>Q</kbd> 펀치 · <kbd>W</kbd> 날아차기</p>
         : <p>방향키로 대원에게 다가가 보세요</p>}
     </div>
-    <p className="visually-hidden" aria-live="polite">{said}</p>
+    <p className="visually-hidden" aria-live="polite">{speech.text}</p>
     <nav className="watch__roster" aria-label="대원 명단">
       <div className="watch__roster-head"><strong>근무 현황</strong><span>작업 중 {members.filter((member) => member.state === 'typing').length} / {members.length}명</span></div>
       <ul ref={listRef}>

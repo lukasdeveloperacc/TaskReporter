@@ -6,8 +6,8 @@ import express from 'express'
 import { existsSync } from 'node:fs'
 import { basename, extname, isAbsolute, resolve } from 'node:path'
 import * as z from 'zod/v4'
-import { ASK_WAIT_MS, CLOSED, LANES, RETRO_CATEGORIES, RETRO_TASK_ID, REVIEWERS, STATUSES, TASK_KINDS, SSE_EVENTS, type ActiveRunSummary, type AskArgs, type AskResult, type OpenTodos, type ProgressData, type ReportArgs, type Task, type TaskPlacement } from '../shared/contract.ts'
-import { actorAssignments, resolveDepartment, roles } from '../shared/office-roles.ts'
+import { ASK_WAIT_MS, CLOSED, LANES, REPORT_REQUEST_TASK_PREFIX, RETRO_CATEGORIES, RETRO_TASK_ID, REVIEWERS, STATUSES, STALE_MS, TASK_KINDS, SSE_EVENTS, type ActiveRunSummary, type AskArgs, type AskResult, type CheckView, type OpenTodos, type ProgressData, type ReportArgs, type ReportRequestResult, type Task, type TaskPlacement } from '../shared/contract.ts'
+import { actorAssignments, idleWorkStatus, officeActors, resolveDepartment, roles } from '../shared/office-roles.ts'
 import { apply, INIT } from './progress.ts'
 import { docDiff, inWorkspace, readDoc, resolveDoc, watchDoc } from './docs.ts'
 import { openStore, type AskRow, type RunRow } from './store.ts'
@@ -15,6 +15,7 @@ import { openStore, type AskRow, type RunRow } from './store.ts'
 type Store = ReturnType<typeof openStore>
 type WaitResult = { result?: AskResult; error?: Error }
 type Waiter = (result: WaitResult) => void
+type ReportRequestWaiter = { owner: string; settle: (request: CheckView | null) => void }
 type Watcher = { path: string; stop: () => void }
 
 export type CreateAppOptions = {
@@ -28,6 +29,8 @@ export type CreateAppOptions = {
 const ALLOWED_HOSTS = ['localhost', '127.0.0.1', '[::1]']
 const RETRO_LIMIT = 200
 const RECENT_MISSING_LIMIT = 20
+const REPORT_REQUEST_WAIT_MS = 20_000
+const reportRequestOwnerSchema = z.string().min(1).refine((owner) => owner.trim().length > 0, 'owner must be nonempty')
 
 function originAllowed(origin: string, req: Request, devOrigin?: string): boolean {
   try {
@@ -42,6 +45,12 @@ function originAllowed(origin: string, req: Request, devOrigin?: string): boolea
 
 function isEnded(run: RunRow): boolean {
   return CLOSED.includes((run.state.stage ?? '').split(' ')[0] as (typeof CLOSED)[number])
+}
+
+function needsWorkReport(run: RunRow, owner: string, now: number): boolean {
+  if (run.ended_at !== null || now - Date.parse(run.last_report_at) > STALE_MS) return false
+  const actor = officeActors(run.state).get(owner)
+  return Boolean(actor && !actor.task && idleWorkStatus(run.state.tasks ?? [], owner, actor) === '업무 미보고')
 }
 
 // Remaining TODOs of the tasks a report touched, so callers see what is left even without state.
@@ -82,6 +91,7 @@ export function createApp({ db, workspaceRoot, now = Date.now, askWaitMs = ASK_W
   const app = createMcpExpressApp({ allowedHosts: ALLOWED_HOSTS })
   const watchers = new Map<string, Watcher>()
   const waiters = new Map<string, Set<Waiter>>()
+  const reportRequestWaiters = new Map<string, Set<ReportRequestWaiter>>()
   const eventClients = new Set<Response>()
   const timers = new Set<ReturnType<typeof setInterval>>()
   const devOrigin = process.env.OFFICE_DEV_ORIGIN
@@ -158,6 +168,30 @@ export function createApp({ db, workspaceRoot, now = Date.now, askWaitMs = ASK_W
     })
   }
 
+  function waitForReportRequest(runId: string, owner: string, waitMs: number, signal: AbortSignal, response: Response) {
+    return new Promise<CheckView | null>((resolvePromise) => {
+      const active = reportRequestWaiters.get(runId) ?? new Set<ReportRequestWaiter>()
+      reportRequestWaiters.set(runId, active)
+      const stop = () => waiter.settle(null)
+      const waiter: ReportRequestWaiter = {
+        owner,
+        settle(request) {
+          if (!active.delete(waiter)) return
+          if (!active.size) reportRequestWaiters.delete(runId)
+          clearTimeout(timeout)
+          signal.removeEventListener('abort', stop)
+          response.removeListener('close', stop)
+          resolvePromise(request)
+        },
+      }
+      active.add(waiter)
+      const timeout = setTimeout(stop, waitMs)
+      response.on('close', stop)
+      signal.addEventListener('abort', stop, { once: true })
+      if (signal.aborted || response.destroyed) stop()
+    })
+  }
+
   const report = (args: ReportArgs) => {
     if (!isAbsolute(args.project_path)) toolError('project_path must be absolute')
     const projectPath = resolve(args.project_path)
@@ -166,7 +200,8 @@ export function createApp({ db, workspaceRoot, now = Date.now, askWaitMs = ASK_W
     if (args.run_id && !existing) toolError(`unknown run_id: ${args.run_id}`)
     if (existing && existing.project_path !== projectPath) toolError('run_id belongs to a different project')
     if (args.check_replies?.length && !args.run_id) toolError('check_replies require run_id')
-    if (args.patch.tasks?.some((task) => task.id === RETRO_TASK_ID)) toolError(`task id ${RETRO_TASK_ID} is reserved`)
+    const reserved = args.patch.tasks?.find(({ id }) => id === RETRO_TASK_ID || id.startsWith(REPORT_REQUEST_TASK_PREFIX))
+    if (reserved) toolError(`task id ${reserved.id} is reserved`)
     const duplicateReplies = new Map<string, string>()
     for (const reply of args.check_replies ?? []) {
       const prior = duplicateReplies.get(reply.check_id)
@@ -222,6 +257,11 @@ export function createApp({ db, workspaceRoot, now = Date.now, askWaitMs = ASK_W
       }
       db.saveRun(run)
       db.reconcileChecks(run.id, previousState, run.state, stamp, wasEnded)
+      for (const check of db.checks(run.id, true)) {
+        if (check.task_id.startsWith(REPORT_REQUEST_TASK_PREFIX) && check.owner && !needsWorkReport(run, check.owner, stamp)) {
+          db.closeCheck(check.id)
+        }
+      }
       db.recordTodoTicks(run.id, previousState, run.state, stamp)
       if (args.retro) db.replaceRetro(run.id, args.retro, stamp)
       db.syncRetroCheck(run.id, ended, stamp, !wasEnded)
@@ -231,6 +271,9 @@ export function createApp({ db, workspaceRoot, now = Date.now, askWaitMs = ASK_W
 
     if (run.ended_at) stopWatcher(run.id)
     else if (previousResolved !== newResolved || !watchers.has(run.id)) startWatcher(run)
+    for (const waiter of reportRequestWaiters.get(run.id) ?? []) {
+      if (!needsWorkReport(run, waiter.owner, stamp)) waiter.settle(null)
+    }
     for (const id of closedIds) settleWaiters(id, { error: new Error('ask closed') })
     broadcast(SSE_EVENTS.changed)
     const touchedIds = new Set(args.patch.tasks?.map((task) => task.id) ?? [])
@@ -282,6 +325,7 @@ export function createApp({ db, workspaceRoot, now = Date.now, askWaitMs = ASK_W
     'get_office_rules는 부서와 owner 매칭 규칙을, get_active_runs는 지정한 절대 project_path의 종료되지 않은 run만 조회합니다. hidden 프로젝트도 포함하며 다른 프로젝트를 검색하지 않습니다.',
     '신규 실행 전 get_active_runs로 같은 프로젝트의 실행을 확인하세요. 새 run의 첫 report에만 active_runs(자신 포함 진행 중 실행)를 반환합니다. 자동 재개·형제 실행 종료는 하지 않습니다. get_run.last_report_at은 저장된 마지막 보고 시각이며 실제 agent 생존 증거가 아닙니다.',
     'report 응답의 checks는 작업 상태 설명을 요청합니다. 확인한 뒤 check_replies:[{check_id,answer}]로 답하세요. 답변은 설명일 뿐 성공 판정이 아닙니다. model/effort가 없으면 host/runtime에서 실제 값을 확인해 같은 task id patch로 보고하고, 확인할 수 없으면 이유를 설명하고 값을 비워 두세요.',
+    '업무 보고 요청을 독립적으로 받으려면 같은 run_id와 자신의 owner로 wait_for_report_request를 반복 호출하세요. request가 오면 실제 현황을 같은 run의 report.check_replies로 답하세요.',
     'retro는 run을 끝내는(완료·중단, finish 자동 종료 포함) report 또는 종료된 run의 report 최상위에 최대 3개 보냅니다. 스킬 지시·도구·프로세스 문제만 적고 코드 결함은 리뷰에 남기세요. 없으면 retro:[]. 다시 보내면 run 단위로 교체됩니다. 빠뜨리면 checks의 task_id __retro__ 요청이 한 번 오며 patch:{}와 retro로 답하세요. 집계는 읽기 전용 get_retros로 조회합니다.',
     'report 응답 open_todos는 이번 patch.tasks의 남은 TODO와 첫 미완료 next입니다. TODO는 실제 진행 순서로 정의하고, 끝날 때마다 바로 done:true로 보고하세요(완료 직전 몰아서 체크 금지). 진행중 task의 상태·note만 바뀌고 15분째 TODO 체크가 없으면 체크인이 옵니다.',
     '체크인이 남은 TODO를 보여주면 실제 작업을 해결한 뒤 해당 id를 done:true로 보고하세요. 미완료 TODO가 남은 task는 완료할 수 없고, run stage 완료에도 모든 task의 TODO 완료가 필요합니다. 중단은 미완료 TODO를 보존하는 비성공 종료입니다.',
@@ -443,6 +487,22 @@ export function createApp({ db, workspaceRoot, now = Date.now, askWaitMs = ASK_W
   app.post('/mcp', async (req, res) => {
     const server = new McpServer({ name: 'office-team-reporter', version: '1.0.0' }, { instructions: usage })
     server.registerTool('report', { description: usage, inputSchema: schema, outputSchema: reportOutputSchema }, async (args) => jsonResult(report(args)))
+    server.registerTool('wait_for_report_request', {
+      description: 'Wait for an Office work-report request addressed to this owner in this run. After a timeout, call again. Reply to request.check_id using report.check_replies and actual work details.',
+      inputSchema: z.object({
+        run_id: z.string().min(1), owner: reportRequestOwnerSchema,
+        wait_ms: z.number().int().min(0).max(REPORT_REQUEST_WAIT_MS).optional().describe('Default 20000; use 0 to check immediately'),
+      }).strict(),
+      outputSchema: z.object({ request: z.object({ check_id: z.string(), question: z.string() }).nullable() }),
+      annotations: { readOnlyHint: true },
+    }, async ({ run_id, owner, wait_ms = REPORT_REQUEST_WAIT_MS }, { signal }) => {
+      const run = db.getRun(run_id)
+      if (!run) toolError(`unknown run_id: ${run_id}`)
+      if (!needsWorkReport(run, owner, now())) return jsonResult({ request: null })
+      const existing = db.reportRequest(run_id, owner)
+      const request = existing ?? (wait_ms ? await waitForReportRequest(run_id, owner, wait_ms, signal, res) : null)
+      return jsonResult({ request: request?.status === 'pending' ? { check_id: request.id, question: request.question } : null })
+    })
     server.registerTool('get_office_rules', {
       description: 'Read office departments and owner mappings. lane=plan takes precedence over exact and prefix owner matching. Placement data is not proof of browser rendering or physical seat position.',
       inputSchema: z.object({}).strict(),
@@ -480,7 +540,7 @@ export function createApp({ db, workspaceRoot, now = Date.now, askWaitMs = ASK_W
       const selected = task_ids ? new Set(task_ids) : undefined
       const tasks = (run.state.tasks ?? []).filter((task) => !selected || selected.has(task.id))
       return jsonResult({
-        checks: db.checks(run.id).filter((check) => !selected || check.task_id === RETRO_TASK_ID || selected.has(check.task_id)),
+        checks: db.checks(run.id).filter((check) => !selected || check.task_id === RETRO_TASK_ID || check.task_id.startsWith(REPORT_REQUEST_TASK_PREFIX) || selected.has(check.task_id)),
         asks: db.asks(run.id).map(({ created_at: _, ...ask }) => ({ ...ask, ask_id: ask.id })),
         run_id: run.id, project_path: run.project_path, stage: run.state.stage, ended_at: run.ended_at,
         ...(include_state === false ? {} : { state: selected ? { ...run.state, tasks } : run.state }),
@@ -513,6 +573,25 @@ export function createApp({ db, workspaceRoot, now = Date.now, askWaitMs = ASK_W
 
   app.get('/api/state', (_req, res) => {
     res.json(db.snapshot((run) => activeDoc(run, root) !== null))
+  })
+
+  app.post('/api/runs/:id/report-requests', express.json(), (req, res) => {
+    const body = z.object({ owner: reportRequestOwnerSchema }).strict().safeParse(req.body)
+    if (!body.success) return res.status(400).json({ error: 'owner is required' })
+    const { owner } = body.data
+    const run = db.getRun(req.params.id)
+    const stamp = now()
+    if (!run || !needsWorkReport(run, owner, stamp)) return res.json({ status: 'ineligible' } satisfies ReportRequestResult)
+    const existing = db.reportRequest(run.id, owner)
+    if (existing?.status === 'answered') return res.json({ status: 'answered' } satisfies ReportRequestResult)
+    if (!existing) {
+      const request = db.createReportRequest(run.id, owner, stamp)
+      for (const waiter of reportRequestWaiters.get(run.id) ?? []) {
+        if (waiter.owner === owner) waiter.settle(request)
+      }
+      broadcast(SSE_EVENTS.changed)
+    }
+    return res.json({ status: 'pending' } satisfies ReportRequestResult)
   })
 
   app.patch('/api/projects/visibility', (req, res) => {
@@ -590,6 +669,7 @@ export function createApp({ db, workspaceRoot, now = Date.now, askWaitMs = ASK_W
       for (const response of eventClients) response.end()
       eventClients.clear()
       for (const askId of waiters.keys()) settleWaiters(askId, { error: new Error('app closed') })
+      for (const waiting of reportRequestWaiters.values()) for (const waiter of waiting) waiter.settle(null)
     },
   }
 }

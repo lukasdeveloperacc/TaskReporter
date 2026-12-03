@@ -12,12 +12,14 @@ export const REVIEWERS = ['Karpathy Agent', 'Ponytail Agent', 'Impeccable Agent'
 export const SSE_EVENTS = { changed: 'changed', docChanged: 'doc-changed' } as const
 export const RETRO_CATEGORIES = ['instruction_gap', 'tool_friction', 'user_correction', 'review_miss', 'other'] as const
 export const RETRO_TASK_ID = '__retro__'
+export const REPORT_REQUEST_TASK_PREFIX = '__report_request__:'
 
 export type Stage = (typeof STAGES)[number]
 export type Lane = (typeof LANES)[number]
 export type TaskStatus = (typeof STATUSES)[number]
 export type AskStatus = 'pending' | 'answered' | 'closed'
 export type CheckStatus = AskStatus
+export type ReportRequestResult = { status: 'pending' | 'answered' | 'ineligible' }
 export type CheckView = {
   id: string
   run_id: string

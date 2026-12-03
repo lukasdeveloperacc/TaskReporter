@@ -118,6 +118,14 @@ run을 끝내는 `report`(또는 종료된 run에 `patch:{}`와 함께)에 최�
 
 도구가 없거나 Office 연결이 실패하면 basic-team은 기존 `progress.py` HTML 방식으로 폴백합니다. 중간 전환에는 tasks·decisions·reviews 전체와 task 의존성을 먼저 복원합니다. run id와 화면 링크는 작업 저장소의 `docs/inprogress/<task-slug>.office.json`에 보관합니다.
 
+### 지휘통제실 업무 보고 요청
+
+3D 지휘통제실에서 `업무 미보고` 대원이 W 날아차기에 맞으면 해당 대원 앞으로 보고 요청이 등록됩니다. 펀치와 사격에 대한 대사에는 저장된 업무 현황이 표시됩니다.
+
+에이전트 쪽에서 MCP `wait_for_report_request({run_id, owner, wait_ms?})`를 호출합니다. `owner`에는 Office에 등록된 담당자 이름을 사용합니다. 기본 대기는 20초이며, `wait_ms: 0`으로 즉시 조회할 수 있습니다. 같은 대원에게 반복해서 발차기하면 미응답 요청의 ID가 유지됩니다. 이미 접수된 요청은 다음 `report`의 `checks`에서도 확인할 수 있습니다.
+
+응답하려면 같은 `run_id`로 `report`를 호출해 현재 작업과 막힌 점을 보고하고 `check_replies: [{check_id, answer}]`에 요청 ID와 실제 현황을 넣습니다. 대기 중이면 대기 상태를 답합니다. 요청을 즉시 받으려면 에이전트 실행 환경에서 이 MCP 도구를 별도로 호출해 대기해야 합니다.
+
 ## 개발과 검증
 
 Node 24와 npm을 사용합니다. 개발 서버·환경변수·fixture/ask 재생·golden 명령은 [시스템 아키텍처](docs/1-SYSTEM-ARCHITECTURE.md)에 있습니다. 기본 검증은 다음과 같습니다.

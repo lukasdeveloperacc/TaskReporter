@@ -1,5 +1,5 @@
 import roles from './roles.json' with { type: 'json' }
-import type { Task } from './contract.ts'
+import type { ProgressData, Task } from './contract.ts'
 
 export type Department = (typeof roles.departments)[number]['key']
 export type DepartmentLayout = (typeof roles.departments)[number]
@@ -63,4 +63,17 @@ export function actorAssignments(tasks: Task[]): Map<string, ActorAssignment> {
     if (!assignment.task && assignment.lastCompletedTask) assignment.lane = assignment.lastCompletedTask.lane
   }
   return assignments
+}
+
+export function officeActors(state: ProgressData): Map<string, ActorAssignment> {
+  const actors = actorAssignments(state.tasks ?? [])
+  for (const { reviewer } of state.reviews ?? []) if (!actors.has(reviewer)) actors.set(reviewer, {})
+  return actors
+}
+
+export function idleWorkStatus(tasks: Task[], owner: string, assignment: ActorAssignment) {
+  const owned = tasks.filter((task) => task.owner === owner && task.kind !== 'aggregate')
+  if (owned.some(({ status }) => status === '대기중')) return assignment.lastCompletedTask ? '다음 작업 대기' : '시작 대기'
+  if (assignment.lastCompletedTask) return '완료 후 대기'
+  return owned.some(({ status }) => status === '중단') ? '작업 중단' : '업무 미보고'
 }

@@ -7,7 +7,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from './app.ts'
 import { openStore } from './store.ts'
-import { ASK_WAIT_MS, type ProgressData, type RunView } from '../shared/contract.ts'
+import { ASK_WAIT_MS, STALE_MS, type ProgressData, type RunView } from '../shared/contract.ts'
 import { buildOffice } from '../web/src/office.ts'
 
 const fixture = readFileSync(new URL('./fixtures/progress-example.md', import.meta.url), 'utf8')
@@ -70,6 +70,22 @@ describe('office app', () => {
 
   async function ask(client: Client, args: Record<string, unknown>, timeout = 2_000) {
     return client.callTool({ name: 'ask', arguments: args }, undefined, { timeout })
+  }
+
+  async function requestAgentReport(base: string, runId: string, owner: string) {
+    const response = await fetch(`${base}/api/runs/${runId}/report-requests`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ owner }),
+    })
+    expect(response.status).toBe(200)
+    return response.json()
+  }
+
+  async function waitForReportRequest(client: Client, runId: string, owner: string, waitMs = 0) {
+    const response = await client.callTool({
+      name: 'wait_for_report_request', arguments: { run_id: runId, owner, wait_ms: waitMs },
+    }, undefined, { timeout: 2_000 })
+    expect(response.isError).toBeFalsy()
+    return parseTool(response) as { request: { check_id: string; question: string } | null }
   }
 
   it('creates projects and runs, groups a second project, and replays the full progress.py golden', async () => {
@@ -823,6 +839,94 @@ describe('office app', () => {
     expect(closedResult.isError).toBe(true)
     expect(closedResult.content).toContainEqual(expect.objectContaining({ type: 'text', text: expect.stringContaining('ask closed') }))
     await client.close()
+  })
+
+  it('delivers one report request to the listening owner and keeps it pending until their reply', async () => {
+    const { base, client } = await start()
+    const reporter = await connect(base)
+    try {
+      const reviewer = 'E2E Agent'
+      const runId = String(parseTool(await report(client, base, { patch: { reviews: [{ round: 1, reviewer }] } }))!.run_id)
+      expect(await waitForReportRequest(reporter, runId, 'leader')).toEqual({ request: null })
+
+      const received = new Promise<void>((resolve) => server!.server.once('request', (req) => req.once('end', resolve)))
+      const listening = waitForReportRequest(reporter, runId, 'leader', 4_000)
+      await received
+      expect(await Promise.all([
+        requestAgentReport(base, runId, 'leader'),
+        requestAgentReport(base, runId, 'leader'),
+      ])).toEqual([{ status: 'pending' }, { status: 'pending' }])
+
+      const { request } = await listening
+      expect(request).toEqual({ check_id: expect.any(String), question: expect.any(String) })
+      const checkId = request!.check_id
+      expect(db.checks(runId, true)).toMatchObject([{ id: checkId, owner: 'leader', status: 'pending' }])
+      expect(await waitForReportRequest(client, runId, reviewer)).toEqual({ request: null })
+      expect(await waitForReportRequest(reporter, runId, 'leader')).toEqual({ request })
+      expect(parseTool(await report(reporter, base, { run_id: runId }))!.checks)
+        .toMatchObject([{ id: checkId, owner: 'leader', question: request!.question, status: 'pending' }])
+
+      const answer = '진행 중인 업무는 없으며 다음 지시를 대기 중입니다.'
+      const replied = parseTool(await report(reporter, base, { run_id: runId, check_replies: [{ check_id: checkId, answer }] }))!
+      expect(replied.checks).toEqual([])
+      expect(db.check(checkId)).toMatchObject({ status: 'answered', answer })
+      expect(await waitForReportRequest(reporter, runId, 'leader')).toEqual({ request: null })
+      expect(await requestAgentReport(base, runId, 'leader')).toEqual({ status: 'answered' })
+
+      expect(await requestAgentReport(base, runId, reviewer)).toEqual({ status: 'pending' })
+      const { request: reviewRequest } = await waitForReportRequest(reporter, runId, reviewer)
+      expect(reviewRequest).toEqual({ check_id: expect.any(String), question: expect.any(String) })
+      await report(client, base, { run_id: runId, patch: { stage: '중단' } })
+      expect(db.check(reviewRequest!.check_id)).toMatchObject({ status: 'closed' })
+      expect(await waitForReportRequest(reporter, runId, reviewer)).toEqual({ request: null })
+      expect(await requestAgentReport(base, runId, reviewer)).toEqual({ status: 'ineligible' })
+    } finally {
+      await reporter.close()
+      await client.close()
+    }
+  })
+
+  it('keeps report requests unavailable for unknown, already reported, and away owners', async () => {
+    let clock = 1_800_000_000_000
+    const { base, client } = await start({ now: () => clock })
+    try {
+      const runId = String(parseTool(await report(client, base, { patch: { tasks: [
+        { id: 'work', owner: 'working', status: '진행중', model: 'actual', effort: 'high' },
+        { id: 'done', owner: 'finished', status: '완료' },
+        { id: 'wait', owner: 'waiting', status: '대기중' },
+        { id: 'stop', owner: 'stopped', status: '중단' },
+      ] } }))!.run_id)
+      const ineligible = ['working', 'finished', 'waiting', 'stopped', 'unknown']
+      expect(await Promise.all(ineligible.map((owner) => requestAgentReport(base, runId, owner))))
+        .toEqual(ineligible.map(() => ({ status: 'ineligible' })))
+
+      clock += STALE_MS + 1
+      expect(await requestAgentReport(base, runId, 'leader')).toEqual({ status: 'ineligible' })
+      expect(await waitForReportRequest(client, runId, 'leader')).toEqual({ request: null })
+      expect(db.checks(runId)).toEqual([])
+    } finally {
+      await client.close()
+    }
+  })
+
+  it('closes a pending report request when its owner reports an active task', async () => {
+    const { base, client } = await start()
+    try {
+      const runId = String(parseTool(await report(client, base, {}))!.run_id)
+      expect(await requestAgentReport(base, runId, 'leader')).toEqual({ status: 'pending' })
+      const { request } = await waitForReportRequest(client, runId, 'leader')
+      expect(request).toEqual({ check_id: expect.any(String), question: expect.any(String) })
+
+      const updated = parseTool(await report(client, base, { run_id: runId, patch: {
+        tasks: [{ id: 'work', owner: 'leader', status: '진행중', model: 'actual', effort: 'high' }],
+      } }))!
+      expect(updated.checks).toEqual([])
+      expect(db.check(request!.check_id)).toMatchObject({ status: 'closed' })
+      expect(await waitForReportRequest(client, runId, 'leader')).toEqual({ request: null })
+      expect(await requestAgentReport(base, runId, 'leader')).toEqual({ status: 'ineligible' })
+    } finally {
+      await client.close()
+    }
   })
 
   it('uses a 100-second default wait without waiting in real time', async () => {

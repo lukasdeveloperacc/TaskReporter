@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { setProjectVisibility, subscribe } from './api.ts'
+import { requestReport, setProjectVisibility, subscribe } from './api.ts'
 
 class MockEventSource {
   static instances: MockEventSource[] = []
@@ -81,5 +81,21 @@ describe('setProjectVisibility', () => {
     vi.stubGlobal('fetch', fetch)
 
     await expect(setProjectVisibility('/workspace/missing', false)).rejects.toThrow('project not found')
+  })
+})
+
+describe('requestReport', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('queues a report request for the selected run and owner', async () => {
+    const fetch = vi.fn().mockResolvedValue({ ok: true, json: vi.fn().mockResolvedValue({ status: 'pending' }) })
+    vi.stubGlobal('fetch', fetch)
+
+    await expect(requestReport('run/1', 'leader')).resolves.toEqual({ status: 'pending' })
+    expect(fetch).toHaveBeenCalledWith('/api/runs/run%2F1/report-requests', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ owner: 'leader' }),
+    })
   })
 })

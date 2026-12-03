@@ -1,4 +1,4 @@
-import type { StateSnapshot } from '../../shared/contract.ts'
+import type { ReportRequestResult, StateSnapshot } from '../../shared/contract.ts'
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   let response: Response
@@ -31,6 +31,14 @@ export function answerAsk(id: string, answer: string): Promise<{ ok: true }> {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ answer }),
+  })
+}
+
+export function requestReport(runId: string, owner: string): Promise<ReportRequestResult> {
+  return request<ReportRequestResult>(`/api/runs/${encodeURIComponent(runId)}/report-requests`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ owner }),
   })
 }
 

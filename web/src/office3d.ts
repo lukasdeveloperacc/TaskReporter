@@ -56,10 +56,12 @@ export function layoutZones(members: Pick<EmployeeView, 'name' | 'department'>[]
 }
 
 export type Strike = 'punch' | 'kick'
+export type Impact = Strike | 'shoot'
+const IMPACT_REACTIONS: Record<Impact, string> = { punch: '아야!', kick: '으악!', shoot: '피격!' }
 
 /** What a member says when the player hits them: only reported facts, never invented progress. */
-export function npcReply(member: EmployeeView, { strike, verdict, askPending, todos = [] }: { strike: Strike; verdict?: Review['verdict']; askPending: boolean; todos?: { done?: boolean }[] }): string {
-  const ouch = strike === 'kick' ? '으악!' : '아야!'
+export function npcReply(member: EmployeeView, { strike, verdict, askPending, todos = [] }: { strike: Impact; verdict?: Review['verdict']; askPending: boolean; todos?: { done?: boolean }[] }): string {
+  const ouch = IMPACT_REACTIONS[strike]
   const review = verdict === 'PASS' ? ' 리뷰 승인받았습니다.' : verdict === 'CHANGES_REQUIRED' ? ' 리뷰에서 반려됐습니다.' : ''
   const last = member.lastCompletedTask ? ` 마지막으로 「${member.lastCompletedTask.title}」 완료했습니다.` : ''
   if (askPending && member.name === 'leader') return `${ouch} 사령관 결재 대기 중입니다.${review}`

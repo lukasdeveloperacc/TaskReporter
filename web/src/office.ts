@@ -1,6 +1,5 @@
 import { STALE_MS, type RunView, type Task } from '../../shared/contract.ts'
-import { actorAssignments, departmentOf, type Department } from '../../shared/office-roles.ts'
-import { roles } from '../../shared/office-roles.ts'
+import { departmentOf, idleWorkStatus, officeActors, roles, type Department } from '../../shared/office-roles.ts'
 export type { Department } from '../../shared/office-roles.ts'
 
 export type EmployeeState = 'typing' | 'idle' | 'away' | 'gone'
@@ -40,8 +39,7 @@ const taskTitle = (task: Task) => task.title || task.id
 
 export function buildOffice(run: RunView, now: number): OfficeView {
   const tasks = run.state.tasks ?? []
-  const byName = actorAssignments(tasks)
-  for (const review of run.state.reviews ?? []) byName.set(review.reviewer, byName.get(review.reviewer) ?? {})
+  const byName = officeActors(run.state)
 
   const deskCounts = new Map<Department, number>()
   return {
@@ -52,18 +50,13 @@ export function buildOffice(run: RunView, now: number): OfficeView {
       const startedAt = assignment.task?.started ? Date.parse(assignment.task.started) : Number.NaN
       const elapsed = Number.isFinite(startedAt) ? Math.max(0, Math.floor((now - startedAt) / 60_000)) : 0
       const state: EmployeeState = !active(run) ? 'gone' : now - Date.parse(run.last_report_at) > STALE_MS ? 'away' : assignment.task ? 'typing' : 'idle'
-      const ownedTasks = tasks.filter((task) => task.owner === name && task.kind !== 'aggregate')
-      const waiting = ownedTasks.some((task) => task.status === '대기중')
-      const idleLabel = waiting ? assignment.lastCompletedTask ? '다음 작업 대기' : '시작 대기'
-        : assignment.lastCompletedTask ? '완료 후 대기'
-        : ownedTasks.some((task) => task.status === '중단') ? '작업 중단' : '업무 미보고'
       return {
         name, department, deskIndex, model: assignment.model ?? null, rank: rankOf(assignment.model), effort: assignment.effort ?? null,
         frame: characterFrame(name),
         ...(assignment.task ? { task: { id: assignment.task.id, title: taskTitle(assignment.task), elapsedMin: elapsed } } : {}),
         ...(assignment.lastCompletedTask ? { lastCompletedTask: { id: assignment.lastCompletedTask.id, title: taskTitle(assignment.lastCompletedTask) } } : {}),
         state,
-        statusLabel: state === 'typing' ? '작업 중' : state === 'away' ? '자리 비움' : state === 'gone' ? '업무 종료' : idleLabel,
+        statusLabel: state === 'typing' ? '작업 중' : state === 'away' ? '자리 비움' : state === 'gone' ? '업무 종료' : idleWorkStatus(tasks, name, assignment),
       }
     }),
   }

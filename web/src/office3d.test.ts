@@ -57,6 +57,7 @@ describe('npcReply', () => {
     const working = member({ state: 'typing', task: { id: 'FE-1', title: '지도 화면', elapsedMin: 3 } })
     expect(npcReply(working, { strike: 'punch', askPending: false, todos: [{ done: true }, {}, {}] })).toBe('아야! 「지도 화면」 수행 중입니다 (TODO 1/3).')
     expect(npcReply(working, { strike: 'kick', askPending: false, verdict: 'PASS' })).toBe('으악! 「지도 화면」 수행 중입니다. 리뷰 승인받았습니다.')
+    expect(npcReply(working, { strike: 'shoot', askPending: false, todos: [{ done: true }, {}] })).toBe('피격! 「지도 화면」 수행 중입니다 (TODO 1/2).')
   })
 
   it('covers waiting, away, finished and the leader waiting on an ask', () => {
@@ -65,5 +66,6 @@ describe('npcReply', () => {
     expect(npcReply(member({ state: 'away' }), { strike: 'punch', askPending: false, verdict: 'CHANGES_REQUIRED' })).toBe('아야! 추가 보고가 없어 현재 상황은 미확인입니다. 리뷰에서 반려됐습니다.')
     expect(npcReply(member({ state: 'gone' }), { strike: 'kick', askPending: false })).toBe('으악! 이번 임무는 종료됐습니다.')
     expect(npcReply(member({ name: 'leader' }), { strike: 'punch', askPending: true })).toBe('아야! 사령관 결재 대기 중입니다.')
+    expect(npcReply(member({ statusLabel: '업무 미보고' }), { strike: 'shoot', askPending: false })).toBe('피격! 지금은 업무 미보고 상태입니다.')
   })
 })

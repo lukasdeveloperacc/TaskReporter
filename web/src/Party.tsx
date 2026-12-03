@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import type { Review, RunView } from '../../shared/contract.ts'
+import { requestReport } from './api.ts'
 import { EmployeeReport, type ReportTab } from './EmployeeReport.tsx'
 import { buildOffice, unitName, type EmployeeView } from './office.ts'
 import './party.css'
@@ -99,6 +100,7 @@ export function Party({ run, projectRuns = [run], now, askPending = false }: { r
       <Office3D title={run.title || run.state.title || '임무'} members={employees} askPending={askPending} blocked={open !== null}
         verdicts={new Map([...latestReview].map(([name, review]) => [name, review.verdict]))}
         todos={new Map(employees.map((member) => [member.name, run.state.tasks?.find((task) => task.id === member.task?.id)?.todos ?? []]))}
+        onRequestReport={(name) => requestReport(run.id, name)}
         onSelect={(name, trigger) => { triggerRef.current = trigger; setOpen({ owner: name, tab: 'current' }) }}
         onClose={() => { setWatching(false); requestAnimationFrame(() => watchButtonRef.current?.focus()) }} />
     </Suspense>}
