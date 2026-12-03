@@ -40,6 +40,7 @@
 .npc-label[data-speaking] { max-width: min(230px, 70vw); white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
 .npc-label__say { padding: 5px 8px; border-radius: 6px; background: #fdf6e3; color: #1d2236; font-size: 13px; font-weight: 600; line-height: 1.4; text-align: left; }
 .npc-label__say--kick { background: #ffe0dc; }
+.npc-label__say--shoot { background: #baf4e9; }
 .npc-label__say--order { background: #ffe7a8; }
 .watch__prompt { position: absolute; z-index: 1; bottom: 18px; left: 50%; transform: translateX(-50%); pointer-events: none; }
 .watch__prompt > p:first-child { margin: 0; padding: 10px 16px; border: 1px solid var(--line-dark); border-radius: 999px; background: rgb(12 16 32 / 78%); color: var(--ink-soft); font-size: 14px; white-space: nowrap; backdrop-filter: blur(10px); }

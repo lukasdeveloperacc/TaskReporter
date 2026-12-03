@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom'
 import { Component, Suspense, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { ContactShadows, OrbitControls, RoundedBox, useAnimations, useGLTF } from '@react-three/drei'
-import { Box3, LoopOnce, Vector3, type Group, type Mesh, type MeshStandardMaterial, type Object3D } from 'three'
+import { Box3, LoopOnce, Ray, Vector3, type Group, type Mesh, type MeshStandardMaterial, type Object3D } from 'three'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import type { Review, Todo } from '../../shared/contract.ts'
 import type { EmployeeView } from './office.ts'
@@ -12,6 +12,8 @@ import { DESK_FLIGHT_MS, nearestDesk, poseDeskItem, type DeskKick } from './desk
 import { layoutZones, npcBehavior, npcReply, type DeskSpot, type NpcBehavior, type Strike } from './office3d.ts'
 import { placeLabel } from './labelPlacement.ts'
 import { OfficeFloor } from './OfficeFloor.tsx'
+import { Uniform3D } from './Uniform3D.tsx'
+import { nearestShotHit } from './shotContact.ts'
 import './office3d.css'
 
 const MODEL_URL = '/models/robot.glb'
@@ -22,16 +24,27 @@ const PLAYER_SPEED = 4.2
 const REACH = 2.1
 const HIT_MS = 3200
 const REPORT_ORDER = '내가 물었잖아. 지금 무슨 일 하고 있어? 당장 보고해!'
+const WORK_ORDER = '전원, 지금 당장 일해!'
+const AIM_MS = 90
+const SHOT_INTERVAL_MS = 125
+const PULSE_MS = 410
+const PULSE_COUNT = Math.ceil(PULSE_MS / SHOT_INTERVAL_MS)
+const PULSE_TRAVEL = 4.2
+const PULSE_LEAD = 0.95
+const SHOT_HIT_MS = 1100
 const STRIKE_MS: Record<Strike, number> = { punch: 800, kick: 840 }
 const IMPACT_MS: Record<Strike, number> = { punch: 300, kick: 390 }
-const KNOCKBACK: Record<Strike, number> = { punch: 0.35, kick: 1.1 }
+const KNOCKBACK = { punch: 0.35, kick: 1.1, shoot: 0.55 }
 const MOVE_KEYS: Record<string, [number, number]> = {
   ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1],
   KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0],
 }
 
 type Anchors = Map<string, Object3D | Vector3>
-type Hit = { strike: Strike; at: number; from: Vector3; line: string }
+type Hit = { strike: Strike | 'shoot'; at: number; from: Vector3; line: string }
+type PlayerStrike = { kind: Strike; at: number; landed: boolean }
+type Trigger = { pressed: boolean; fired: boolean; nextAt: number }
+type Pulse = { mesh: Group | null; origin: Vector3; direction: Vector3; at: number | null; distance: number; angle: number }
 
 export type Office3DProps = {
   title: string
@@ -124,15 +137,16 @@ function useRobot(color: string) {
   return { model, animations, measure, bounds }
 }
 
-function usePlay(actions: ReturnType<typeof useAnimations>['actions'], clip: string, { once = false, reduced = false, fade = 0.35, playKey = 0 } = {}) {
+function usePlay(actions: ReturnType<typeof useAnimations>['actions'], clip: string, { once = false, reduced = false, fade = 0.35, playKey = 0, poseAt }: { once?: boolean; reduced?: boolean; fade?: number; playKey?: number; poseAt?: number } = {}) {
   useEffect(() => {
     const action = actions[clip]
     if (!action) return
     action.reset().fadeIn(fade).play()
-    action.timeScale = reduced ? 0 : 1
+    if (poseAt !== undefined) action.time = poseAt
+    action.timeScale = reduced || poseAt !== undefined ? 0 : 1
     if (once) { action.setLoop(LoopOnce, 1); action.clampWhenFinished = true }
     return () => { action.fadeOut(fade) }
-  }, [actions, clip, once, reduced, fade, playKey])
+  }, [actions, clip, once, reduced, fade, playKey, poseAt])
 }
 
 function Desk({ desk, color, screenOn, kicks }: { desk: DeskSpot; color: string; screenOn: boolean; kicks: Map<string, DeskKick> }) {
@@ -182,7 +196,7 @@ function Desk({ desk, color, screenOn, kicks }: { desk: DeskSpot; color: string;
 }
 
 function Robot({ member, color, behavior, home, phase, hit, anchors, reduced, onSelect }: { member: EmployeeView; color: string; behavior: NpcBehavior; home: { x: number; z: number }; phase: number; hit?: Hit; anchors: Anchors; reduced: boolean; onSelect: () => void }) {
-  const tint = member.state === 'gone' ? '#8a93a6' : member.state === 'away' ? '#a49be0' : color
+  const tint = member.state === 'gone' ? '#677374' : member.state === 'away' ? '#747760' : '#727e54'
   const { model, animations, measure, bounds } = useRobot(tint)
   const root = useRef<Group>(null)
   const { actions } = useAnimations(animations, root)
@@ -208,7 +222,8 @@ function Robot({ member, color, behavior, home, phase, hit, anchors, reduced, on
       group.rotation.y = Math.atan2(hit.from.x - home.x, hit.from.z - home.z)
       if (!reduced) {
         const t = (performance.now() - hit.at) / 1000
-        const push = t < 0.18 ? t / 0.18 : Math.max(0, 1 - (t - 0.18) / 1.6)
+        const recovery = hit.strike === 'shoot' ? 0.6 : 1.6
+        const push = t < 0.18 ? t / 0.18 : Math.max(0, 1 - (t - 0.18) / recovery)
         away.set(home.x - hit.from.x, 0, home.z - hit.from.z).normalize().multiplyScalar(KNOCKBACK[hit.strike] * push)
         group.position.add(away)
       }
@@ -223,6 +238,7 @@ function Robot({ member, color, behavior, home, phase, hit, anchors, reduced, on
   return <group ref={root} position={[home.x, 0, home.z]} onClick={(event) => { event.stopPropagation(); onSelect() }}
     onPointerOver={(event) => { event.stopPropagation(); document.body.style.cursor = 'pointer' }} onPointerOut={() => { document.body.style.cursor = '' }}>
     <primitive object={model} scale={ROBOT_SCALE} />
+    <Uniform3D model={model} rank={member.name === 'leader' ? 'officer' : 'trooper'} insignia={color} />
   </group>
 }
 
@@ -237,24 +253,42 @@ type PlayerProps = {
   onNear: (name: string | null) => void
   onInteract: (name: string) => void
   onStrike: (name: string | null, strike: Strike, from: Vector3) => void
+  onShoot: (position: Vector3, at: number) => void
+  onShotHit: (name: string, from: Vector3) => void
 }
 
 function Player(props: PlayerProps) {
   const latest = useRef(props)
   latest.current = props
   const { start, desks, room, anchors, reduced } = props
-  const { model, animations, measure, bounds } = useRobot(PLAYER_COLOR)
+  const { model, animations, measure, bounds } = useRobot('#67744c')
   const root = useRef<Group>(null)
   const { actions } = useAnimations(animations, root)
   const grounded = useRef<Group>(null)
   const kickBody = useRef<Group>(null)
+  const blaster = useRef<Group>(null)
+  const palm = useMemo(() => model.getObjectByName('Palm1R'), [model])
+  const pulses = useMemo(() => Array.from({ length: PULSE_COUNT }, (): Pulse => ({
+    mesh: null, origin: new Vector3(), direction: new Vector3(), at: null, distance: 0, angle: 0,
+  })), [])
+  const ray = useMemo(() => new Ray(), [])
   const camera = useThree((state) => state.camera)
   const held = useRef(new Set<string>())
-  const strike = useRef<{ kind: Strike; at: number; landed: boolean } | null>(null)
+  const active = useRef<PlayerStrike | null>(null)
+  const trigger = useRef<Trigger | null>(null)
   const near = useRef<string | null>(null)
-  const [clip, setClip] = useState<'Idle' | 'Running' | 'Punch' | 'WalkJump'>('Idle')
+  const [clip, setClip] = useState<'Idle' | 'Running' | 'Punch' | 'WalkJump' | 'Aim'>('Idle')
   const clipRef = useRef(clip)
-  usePlay(actions, clip, { once: clip === 'Punch' || clip === 'WalkJump', reduced, fade: 0.1 })
+  usePlay(actions, clip === 'Aim' ? 'Punch' : clip, {
+    once: clip === 'Punch' || clip === 'WalkJump', reduced, fade: 0.1, poseAt: clip === 'Aim' ? 0.27 : undefined,
+  })
+
+  const clear = () => {
+    held.current.clear()
+    active.current = null
+    trigger.current = null
+    for (const pulse of pulses) pulse.at = null
+  }
   const vectors = useMemo(() => ({ forward: new Vector3(), right: new Vector3(), step: new Vector3(), up: new Vector3(0, 1, 0) }), [])
 
   useEffect(() => {
@@ -268,39 +302,48 @@ function Player(props: PlayerProps) {
       if (MOVE_KEYS[event.code]) { event.preventDefault(); held.current.add(event.code); return }
       if (event.repeat) return
       if (event.code === 'Enter' && near.current) { event.preventDefault(); latest.current.onInteract(near.current) }
-      if ((event.code === 'KeyQ' || event.code === 'KeyW') && !strike.current) {
+      const group = root.current
+      if (!group || active.current || trigger.current?.pressed) return
+      if (event.code === 'KeyE') {
+        event.preventDefault()
+        const at = performance.now()
+        trigger.current = { pressed: true, fired: false, nextAt: at + AIM_MS }
+        latest.current.onShoot(group.position, at)
+      }
+      if (!trigger.current && (event.code === 'KeyQ' || event.code === 'KeyW')) {
         event.preventDefault()
         const kind = event.code === 'KeyQ' ? 'punch' : 'kick'
-        const group = root.current
-        if (!group) return
         const npc = near.current ? anchors.get(`npc:${near.current}`) : undefined
         const target = npc && !(npc instanceof Vector3) ? npc.position : kind === 'kick' ? nearestDesk(latest.current.desks, group.position) : undefined
         if (target) group.rotation.y = Math.atan2(target.x - group.position.x, target.z - group.position.z)
         actions[kind === 'punch' ? 'Punch' : 'WalkJump']?.reset()
-        strike.current = { kind, at: performance.now(), landed: false }
+        active.current = { kind, at: performance.now(), landed: false }
       }
     }
-    const up = (event: KeyboardEvent) => { held.current.delete(event.code) }
-    const clear = () => { held.current.clear(); strike.current = null }
+    const up = (event: KeyboardEvent) => {
+      held.current.delete(event.code)
+      if (event.code === 'KeyE' && trigger.current) {
+        if (trigger.current.fired) trigger.current = null
+        else trigger.current.pressed = false
+      }
+    }
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
     window.addEventListener('blur', clear)
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', clear) }
-  }, [actions, anchors])
+  }, [actions, anchors, pulses])
 
   useFrame((_, delta) => {
     const group = root.current
     if (!group) return
     const now = performance.now()
-    if (!latest.current.enabled()) {
-      held.current.clear()
-      strike.current = null
-    }
-    const action = strike.current
+    if (!latest.current.enabled()) clear()
+    const action = active.current
+    const firing = trigger.current
     let x = 0
     let z = 0
     for (const code of held.current) { x += MOVE_KEYS[code][0]; z += MOVE_KEYS[code][1] }
-    const moving = !action && (x !== 0 || z !== 0)
+    const moving = !action && !firing && (x !== 0 || z !== 0)
     if (moving) {
       const { forward, right, step, up } = vectors
       camera.getWorldDirection(forward).setY(0).normalize()
@@ -322,7 +365,8 @@ function Player(props: PlayerProps) {
       if (!blocked(group.position.x, group.position.z + step.z)) group.position.z += step.z
       latest.current.onMove(group.position)
     }
-    const nextClip = action?.kind === 'kick' && !reduced ? 'WalkJump' : action?.kind === 'punch' ? 'Punch' : moving ? 'Running' : 'Idle'
+    const nextClip = firing && !reduced ? 'Aim' : action?.kind === 'kick' && !reduced ? 'WalkJump'
+      : action?.kind === 'punch' ? 'Punch' : moving ? 'Running' : 'Idle'
     if (nextClip !== clipRef.current) { clipRef.current = nextClip; setClip(nextClip) }
 
     let closest: string | null = null
@@ -340,19 +384,81 @@ function Player(props: PlayerProps) {
       grounded.current.position.y = 0
       grounded.current.position.y = measure(bounds)
     }
+    if (blaster.current) {
+      blaster.current.visible = Boolean(firing)
+      if (firing && palm) {
+        palm.getWorldPosition(blaster.current.position)
+        group.worldToLocal(blaster.current.position)
+        blaster.current.position.z += 0.12
+      }
+    }
+    if (firing && blaster.current && now >= firing.nextAt) {
+      const pulse = pulses.find(({ at }) => at === null)
+      if (pulse) {
+        pulse.origin.copy(blaster.current.position)
+        pulse.origin.y += 0.04
+        pulse.origin.z += 0.25
+        group.localToWorld(pulse.origin)
+        pulse.direction.set(0, 0, 1).transformDirection(group.matrixWorld)
+        pulse.angle = group.rotation.y
+        pulse.at = now
+        pulse.distance = 0
+        firing.fired = true
+        firing.nextAt = now + SHOT_INTERVAL_MS
+        if (!firing.pressed) trigger.current = null
+      }
+    }
+    for (const pulse of pulses) {
+      const mesh = pulse.mesh
+      if (!mesh) continue
+      mesh.visible = false
+      if (pulse.at === null) continue
+      const travel = Math.min(1, (now - pulse.at) / PULSE_MS)
+      const distance = PULSE_LEAD + (reduced ? 1 : travel) * PULSE_TRAVEL
+      if (distance > pulse.distance) {
+        ray.origin.copy(pulse.origin).addScaledVector(pulse.direction, pulse.distance)
+        ray.direction.copy(pulse.direction)
+        const target = nearestShotHit(anchors, ray, distance - pulse.distance)
+        if (target) {
+          pulse.at = null
+          latest.current.onShotHit(target, pulse.origin.clone())
+          continue
+        }
+        pulse.distance = distance
+      }
+      if (travel >= 1) {
+        pulse.at = null
+        continue
+      }
+      mesh.position.copy(pulse.origin).addScaledVector(pulse.direction, reduced ? PULSE_LEAD : distance - 0.48)
+      mesh.rotation.y = pulse.angle
+      mesh.visible = true
+    }
     if (!action) return
     const elapsed = now - action.at
     if (!action.landed && elapsed >= IMPACT_MS[action.kind]) {
       action.landed = true
       latest.current.onStrike(near.current, action.kind, group.position.clone())
     }
-    if (elapsed >= STRIKE_MS[action.kind]) strike.current = null
+    if (elapsed >= STRIKE_MS[action.kind]) active.current = null
   })
 
-  return <group ref={root} position={start.toArray()}>
-    <group ref={grounded}><group ref={kickBody}><primitive object={model} scale={ROBOT_SCALE} /></group></group>
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 0]}><ringGeometry args={[0.4, 0.5, 40]} /><meshBasicMaterial color={PLAYER_COLOR} transparent opacity={0.7} /></mesh>
-  </group>
+  return <>
+    <group ref={root} position={start.toArray()}>
+      <group ref={grounded}><group ref={kickBody}><primitive object={model} scale={ROBOT_SCALE} /></group></group>
+      <Uniform3D model={model} rank="commander" insignia={PLAYER_COLOR} />
+      <group ref={blaster} visible={false} position={[-0.31, 0.74, 0.64]}>
+        <mesh><boxGeometry args={[0.19, 0.18, 0.44]} /><meshStandardMaterial color="#314453" metalness={0.35} /></mesh>
+        <mesh position={[0, 0.04, 0.21]}><boxGeometry args={[0.14, 0.09, 0.08]} /><meshBasicMaterial color="#75fff2" toneMapped={false} /></mesh>
+      </group>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 0]}><ringGeometry args={[0.4, 0.5, 40]} /><meshBasicMaterial color={PLAYER_COLOR} transparent opacity={0.7} /></mesh>
+    </group>
+    {pulses.map((pulse, index) =>
+      <group key={index} ref={(mesh) => { pulse.mesh = mesh }} name="energy-bolt" visible={false}>
+        <mesh><boxGeometry args={[0.18, 0.18, 0.95]} /><meshBasicMaterial color="#42f4dd" transparent opacity={0.45} depthWrite={false} toneMapped={false} /></mesh>
+        <mesh position={[0, 0, 0.12]}><boxGeometry args={[0.07, 0.07, 0.75]} /><meshBasicMaterial color="#e3fffb" toneMapped={false} /></mesh>
+      </group>)}
+  </>
 }
 
 /** Keeps the orbit target on a moving point (player or selected member) without fighting the user's own orbit and zoom. */
@@ -387,7 +493,8 @@ export default function Office3D({ title, members, verdicts, todos, askPending, 
   const [near, setNear] = useState<string | null>(null)
   const kicks = useMemo(() => new Map<string, DeskKick>(), [])
   const [hits, setHits] = useState<Record<string, Hit>>({})
-  const ordering = Object.keys(hits).length > 0
+  const [workOrderAt, setWorkOrderAt] = useState<number | null>(null)
+  const order = workOrderAt !== null ? WORK_ORDER : Object.keys(hits).length ? REPORT_ORDER : null
   const [said, setSaid] = useState('')
   const [following, setFollowing] = useState(false)
   const [zoom, setZoom] = useState({ key: 0, to: 6 })
@@ -429,6 +536,11 @@ export default function Office3D({ title, members, verdicts, todos, askPending, 
     return () => { page.inert = false }
   }, [])
   useEffect(() => () => { for (const timer of timers.current) clearTimeout(timer) }, [])
+  useEffect(() => {
+    if (workOrderAt === null) return
+    const timer = window.setTimeout(() => setWorkOrderAt(null), HIT_MS)
+    return () => clearTimeout(timer)
+  }, [workOrderAt])
 
   const flyTo = (point: Vector3, distance: number) => {
     focus.current = point
@@ -441,6 +553,14 @@ export default function Office3D({ title, members, verdicts, todos, askPending, 
     if (fly && robot && !(robot instanceof Vector3)) flyTo(robot.position, 5.5)
     // Return keyboard interaction to the stage when Enter opened the dialog.
     onSelect(name, fly ? listRef.current?.querySelector<HTMLElement>(`[data-member="${CSS.escape(name)}"]`) ?? null : stageRef.current)
+  }
+  const showHit = (name: string, hit: Hit, duration: number) => {
+    setHits((value) => ({ ...value, [name]: hit }))
+    const timer = window.setTimeout(() => {
+      timers.current.delete(timer)
+      setHits((value) => { if (value[name]?.at !== hit.at) return value; const next = { ...value }; delete next[name]; return next })
+    }, duration)
+    timers.current.add(timer)
   }
   const strike = (name: string | null, kind: Strike, from: Vector3) => {
     if (kind === 'kick') {
@@ -455,20 +575,16 @@ export default function Office3D({ title, members, verdicts, todos, askPending, 
     if (!member) return
     const line = npcReply(member, { strike: kind, verdict: verdicts.get(name), askPending, todos: todos.get(name) })
     const at = performance.now()
-    setHits((value) => ({ ...value, [name]: { strike: kind, at, from, line } }))
+    setWorkOrderAt(null)
+    showHit(name, { strike: kind, at, from, line }, HIT_MS)
     setSaid(`사령관: ${REPORT_ORDER} ${displayName(name)}: ${line}`)
-    const timer = window.setTimeout(() => {
-      timers.current.delete(timer)
-      setHits((value) => { if (value[name]?.at !== at) return value; const next = { ...value }; delete next[name]; return next })
-    }, HIT_MS)
-    timers.current.add(timer)
   }
   const gameKeysEnabled = () => !blockedRef.current && (document.activeElement === stageRef.current || document.activeElement === document.body)
 
   // Portal: page sections use transforms/backdrop filters that would trap a fixed overlay.
   return createPortal(<div className="watch" role="dialog" aria-modal="true" aria-label={`${title} 지휘통제실`}>
     <div ref={stageRef} className="watch__canvas" tabIndex={0} role="application"
-      aria-label="사이버 부대 지휘통제실. 방향키로 이동하고, 대원 옆에서 Enter로 업무를 봐요. Q는 펀치, W는 대원이나 단말을 향한 날아차기예요.">
+      aria-label="사이버 부대 지휘통제실. 방향키로 이동하고, 대원 옆에서 Enter로 업무를 봐요. Q는 펀치, W는 날아차기, E를 누르고 있으면 연사해요.">
       <WebGLBoundary>
         <Canvas shadows dpr={[1, 2]} camera={{ position: [extent * 0.35 * fit, extent * 1.05 * fit, extent * 1.45 * fit], fov: 38 }} onPointerMissed={() => setSelected(null)}>
           <color attach="background" args={['#101c22']} />
@@ -490,7 +606,17 @@ export default function Office3D({ title, members, verdicts, todos, askPending, 
             </group>)}
             <Player start={start} desks={desks} room={{ halfX, halfZ }} enabled={gameKeysEnabled} anchors={anchors} reduced={reduced}
               onMove={(position) => { if (focus.current !== position) flyTo(position, 7) }}
-              onNear={setNear} onInteract={(name) => select(name, { fly: false })} onStrike={strike} />
+              onNear={setNear} onInteract={(name) => select(name, { fly: false })} onStrike={strike}
+              onShotHit={(name, from) => {
+                if (hits[name]?.strike === 'shoot') return
+                showHit(name, { strike: 'shoot', at: performance.now(), from, line: '피격!' }, SHOT_HIT_MS)
+                setSaid(`${displayName(name)} 피격!`)
+              }}
+              onShoot={(position, at) => {
+                if (focus.current !== position) flyTo(position, 7)
+                setWorkOrderAt(at)
+                setSaid(`사령관: ${WORK_ORDER} 전방으로 에너지탄을 발사합니다.`)
+              }} />
             <ContactShadows position={[0, 0.02, 0]} scale={extent * 3} opacity={0.4} blur={2.4} far={4} />
           </Suspense>
           <OrbitControls makeDefault enableDamping={!reduced} maxPolarAngle={Math.PI * 0.44} minDistance={3.5} maxDistance={extent * 2.6 * fit} autoRotate={!reduced && !following} autoRotateSpeed={0.35} />
@@ -501,8 +627,8 @@ export default function Office3D({ title, members, verdicts, todos, askPending, 
     </div>
     <div className="watch__labels" aria-hidden="true">
       {zones.map((zone) => <span key={zone.key} ref={labelRef(`zone:${zone.key}`)} data-hang="" className="zone-label" style={{ borderColor: zone.color }}>{zone.name}</span>)}
-      <span ref={labelRef('player')} data-speaking={ordering || undefined} className="npc-label npc-label--player">
-        {ordering && <span className="npc-label__say npc-label__say--order">{REPORT_ORDER}</span>}
+      <span ref={labelRef('player')} data-speaking={Boolean(order) || undefined} className="npc-label npc-label--player">
+        {order && <span className="npc-label__say npc-label__say--order">{order}</span>}
         <span className="npc-label__name">사령관 · 나</span>
       </span>
       {members.map((member) => {
@@ -520,7 +646,7 @@ export default function Office3D({ title, members, verdicts, todos, askPending, 
       <div>
         <p className="eyebrow">사이버 부대 지휘통제실</p>
         <h2>{title}</h2>
-        <p className="watch__help">방향키 이동 · Q 펀치 · W 날아차기 (대원·단말) · 드래그 회전 · 스크롤 확대</p>
+        <p className="watch__help">방향키 이동 · Q 펀치 · W 날아차기 · E 길게 눌러 연사 · 드래그 회전 · 스크롤 확대</p>
       </div>
       <button type="button" className="watch__close" onClick={onClose}>닫기</button>
     </header>
